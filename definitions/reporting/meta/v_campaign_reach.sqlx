@@ -3,12 +3,12 @@ config {
   schema: constants.SCHEMAS.meta_reporting,
   name: "v_campaign_reach",
   tags: ["meta", "reporting"],
-  description: "Meta reach, frequency and cost per reached person, per campaign, by day / week / month. Its own Looker Studio page, its own scorecards, its own data source. NEVER blend this with v_ad_daily or v_age_gender_daily: it is the same delivery counted again, and a blend fans reach rows out against delivery rows so both sides lie.",
+  description: "Meta reach, frequency and cost per 1,000 reached, per campaign, by day / week / month. Its own Looker Studio page, its own scorecards, its own data source. NEVER blend this with v_ad_daily or v_age_gender_daily: it is the same delivery counted again, and a blend fans reach rows out against delivery rows so both sides lie.",
   columns: {
     period_type: "day, week or month. PUT IT ON EVERY CHART AND FILTER TO ONE. Without a filter the same delivery appears three times and reach becomes meaningless.",
     reach: "NON-ADDITIVE. Set the Looker aggregation to MAX, never SUM. For a month, read the month row.",
     frequency: "Impressions per reached person, over this period. Meta publishes the same figure and it matches to four decimals. Valid at this row; to aggregate, rebuild it as SUM(impressions_same_grain) / SUM(reach) within one period_type and read the warning below.",
-    cost_per_reached_person: "spend_same_grain / reach. The number a reach-bought campaign is judged on. Not comparable across period_type — a monthly denominator is smaller than the sum of its daily ones, so the monthly figure is the higher and the honest one.",
+    cost_per_1000_reached: "Cost per 1,000 people reached — spend_same_grain / reach * 1000. PER THOUSAND, not per person: per person it lands around 0.0009 EUR on a reach campaign, which Looker renders as 9.0E-4 and nobody can read. This is the unit Meta and TikTok both publish. Not comparable across period_type — a month de-duplicates harder than its days, so its denominator is smaller and its figure the higher and more honest one.",
     is_complete_period: "FALSE while a period is still running. Filter it to TRUE for any trend line.",
     campaign_name: "From stg_meta_campaign, which is stable. The reach reports carry their own copy and it is volatile — Meta renames campaigns and the source keeps whatever name was current at extraction."
   }
@@ -61,7 +61,7 @@ SELECT
   f.spend_same_grain,
 
   ${metrics.frequency("f.impressions_same_grain", "f.reach")} AS frequency,
-  ${metrics.cpa("f.spend_same_grain", "f.reach")}             AS cost_per_reached_person
+  ${metrics.cpm("f.spend_same_grain", "f.reach")}             AS cost_per_1000_reached
 FROM ${ref("fct_meta_campaign_reach")} f
 LEFT JOIN ${ref("stg_meta_campaign")} c   ON c.campaign_id = f.campaign_id
 LEFT JOIN ${ref("stg_meta_account")}  acc ON acc.account_id = f.account_id

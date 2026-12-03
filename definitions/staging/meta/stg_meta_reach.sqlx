@@ -11,7 +11,7 @@ config {
     is_complete_period: "FALSE on the newest week and month, which are still running, and on today. A partial period is not a small period — its reach is still climbing.",
     reach: "NON-ADDITIVE. People, de-duplicated by Meta inside this window and nowhere else.",
     impressions_same_grain: "NOT delivery. fct_meta_ad_daily owns Meta impressions. This is here so frequency has a denominator at the same grain as the reach beside it.",
-    spend_same_grain: "NOT money either, for the same reason. Reconciles with fct_meta_ad_daily at 0.991 and is carried only so a reach page can show cost per reached person without a join back to delivery."
+    spend_same_grain: "NOT money either, for the same reason. Reconciles with fct_meta_ad_daily at 0.991 and is carried only so a reach page can show cost per 1,000 reached without a join back to delivery."
   }
 }
 

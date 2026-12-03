@@ -17,7 +17,7 @@ config {
     reach: "NON-ADDITIVE in every direction. In Looker Studio set the aggregation to MAX, never SUM. To answer a month, read the month row — do not add the days.",
     is_complete_period: "FALSE on today, on the running week and on the running month. A partial period's reach is still climbing; charting it beside closed ones draws a cliff that is not there.",
     impressions_same_grain: "NOT a delivery figure — fct_meta_ad_daily owns those. Named this way so nobody charts it as impressions.",
-    spend_same_grain: "NOT the money figure either. Reconciles with fct_meta_ad_daily at 0.991 over November 2026 and is here only so cost per reached person can be computed without a join back to delivery."
+    spend_same_grain: "NOT the money figure either. Reconciles with fct_meta_ad_daily at 0.991 over November 2026 and is here only so cost per 1,000 reached can be computed without a join back to delivery."
   }
 }
 
@@ -44,7 +44,7 @@ config {
 -- fct_teads_reach_daily hold nothing additive at all. This one holds an
 -- impression column and a spend column, one step further than
 -- fct_meta_age_gender_reach_daily, which holds only impressions. The
--- reason is that a reach page wants cost per reached person and the
+-- reason is that a reach page wants cost per 1,000 reached and the
 -- alternative is a join back into the delivery fact, which is the exact
 -- blend this whole quarantine exists to prevent. The defence is the
 -- naming: impressions_same_grain and spend_same_grain cannot be mistaken
