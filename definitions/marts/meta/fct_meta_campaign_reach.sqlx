@@ -1,0 +1,73 @@
+config {
+  type: "table",
+  schema: constants.SCHEMAS.meta_marts,
+  name: "fct_meta_campaign_reach",
+  tags: ["meta", "marts"],
+  description: "Meta campaign-level reach by day, week and month. THE FIRST CAMPAIGN-LEVEL REACH THIS WAREHOUSE HAS HELD FOR META. ISOLATED BY DESIGN: the impression and spend columns here are frequency's and cost-per-person's denominators, nothing else. Never union or blend this with fct_meta_ad_daily — it is the same delivery, counted again, three times over.",
+  bigquery: {
+    partitionBy: "period_start",
+    clusterBy: ["period_type", "account_id", "campaign_id"]
+  },
+  assertions: {
+    uniqueKey: ["period_type", "period_start", "campaign_id"],
+    nonNull: ["period_type", "period_start", "campaign_id", "reach"]
+  },
+  columns: {
+    period_type: "day, week or month. ALWAYS FILTER ON IT. The three are the same delivery over three windows; without a filter every impression is counted three times and the reach figure means nothing at all.",
+    reach: "NON-ADDITIVE in every direction. In Looker Studio set the aggregation to MAX, never SUM. To answer a month, read the month row — do not add the days.",
+    is_complete_period: "FALSE on today, on the running week and on the running month. A partial period's reach is still climbing; charting it beside closed ones draws a cliff that is not there.",
+    impressions_same_grain: "NOT a delivery figure — fct_meta_ad_daily owns those. Named this way so nobody charts it as impressions.",
+    spend_same_grain: "NOT the money figure either. Reconciles with fct_meta_ad_daily at 0.991 over November 2026 and is here only so cost per reached person can be computed without a join back to delivery."
+  }
+}
+
+-- WHAT THIS ANSWERS THAT NOTHING ELSE COULD.
+--
+-- fct_meta_age_gender_reach_daily has held Meta reach since 2026-11-09,
+-- but only inside one age bucket, one gender and one ad asset on one day.
+-- Both that mart and its view say in as many words that "how many people
+-- did this campaign reach in October" has no answer in the warehouse,
+-- because the table that would answer it -- facebook_ads_weld
+-- .campaign_insight -- froze on 2026-09-22.
+--
+-- It is still frozen. Three Weld custom reports built on 2026-11-28
+-- answer the question instead, and this is the mart over them. The
+-- comments in those two files have been updated to point here.
+--
+-- WHY THE THREE WINDOWS ARE ALL KEPT. Reach de-duplicates over the window
+-- Meta was asked for, so none of them derives from another. The weekly
+-- figure runs 0.63-0.74 of the sum of its own days across 22 complete
+-- weeks; the monthly runs 0.55. Building a month out of days overstates
+-- reach by about 80%. stg_meta_reach carries the full measurement.
+--
+-- THE QUARANTINE, and where it bends. fct_dv360_reach_daily and
+-- fct_teads_reach_daily hold nothing additive at all. This one holds an
+-- impression column and a spend column, one step further than
+-- fct_meta_age_gender_reach_daily, which holds only impressions. The
+-- reason is that a reach page wants cost per reached person and the
+-- alternative is a join back into the delivery fact, which is the exact
+-- blend this whole quarantine exists to prevent. The defence is the
+-- naming: impressions_same_grain and spend_same_grain cannot be mistaken
+-- for delivery, and no click or conversion column is here to be charted
+-- beside reach.
+--
+-- NO GROUP BY, ON PURPOSE -- same reasoning as
+-- fct_meta_age_gender_reach_daily. Staging is already one row per
+-- period_type x period_start x campaign. A SUM would absorb a grain break
+-- into a bigger, plausible-looking number while the uniqueKey assertion
+-- above still passed. Selecting straight through makes a grain break fail
+-- loudly, which for a non-additive metric is the only safe default.
+
+SELECT
+  period_type,
+  period_start,
+  period_end,
+  is_complete_period,
+  account_id,
+  campaign_id,
+
+  reach,
+  impressions_same_grain,
+  spend_same_grain
+FROM ${ref("stg_meta_reach")}
+WHERE reach IS NOT NULL

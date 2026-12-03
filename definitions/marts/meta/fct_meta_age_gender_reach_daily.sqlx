@@ -33,11 +33,13 @@ config {
 --   "how often did a 25-34 woman see this campaign on this day"   -> yes
 --   "how many people did this campaign reach in October"          -> NO
 --
--- The second question needs campaign-level reach, which is what
--- facebook_ads_weld.campaign_insight is for. That table has been frozen
--- since 2026-09-22 and its last sync was 22 September 00:37, so the
--- question has no answer in the warehouse today. Raised with the source
--- owner 2026-11-09. Do not answer it by summing this table instead.
+-- The second question needs campaign-level reach. ANSWERED SINCE
+-- 2026-12-03 by fct_meta_campaign_reach, over three Weld custom reports
+-- built on 2026-11-28 -- reach by day, by week and by month.
+-- facebook_ads_weld.campaign_insight, which this comment used to point
+-- at, is still frozen at 2026-09-22 and is not what replaced it.
+--
+-- Send the question there. Do not answer it by summing this table.
 --
 -- WHAT SUMMING IT WOULD DO. A person in one bucket who saw two assets
 -- is two rows here, and summing the assets counts them twice. Summing the

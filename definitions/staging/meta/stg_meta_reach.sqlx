@@ -1,0 +1,107 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.meta_staging,
+  name: "stg_meta_reach",
+  tags: ["meta", "staging"],
+  description: "Meta campaign-level reach, the three Weld custom reports unioned into one shape: day, week and month. NON-ADDITIVE in every direction — across periods, across campaigns and across period types. The impression column is frequency's denominator and nothing else.",
+  columns: {
+    period_type: "day, week or month. PART OF THE GRAIN, and a filter nobody may omit: the three are the same delivery measured over three windows, so an unfiltered SUM counts every impression three times.",
+    period_start: "First day of the window. Monday for week, the 1st for month, the day itself for day.",
+    period_end: "Last day of the window. Equal to period_start for day.",
+    is_complete_period: "FALSE on the newest week and month, which are still running, and on today. A partial period is not a small period — its reach is still climbing.",
+    reach: "NON-ADDITIVE. People, de-duplicated by Meta inside this window and nowhere else.",
+    impressions_same_grain: "NOT delivery. fct_meta_ad_daily owns Meta impressions. This is here so frequency has a denominator at the same grain as the reach beside it.",
+    spend_same_grain: "NOT money either, for the same reason. Reconciles with fct_meta_ad_daily at 0.991 and is carried only so a reach page can show cost per reached person without a join back to delivery."
+  }
+}
+
+-- WHY THERE ARE THREE TABLES AND NOT ONE.
+--
+-- Reach de-duplicates over the window it was asked for. A person who saw
+-- the campaign on Monday and again on Thursday is one person in the week
+-- and one person in each of two days -- so the week is NOT the sum of its
+-- days and cannot be computed from them. Measured 2026-12-03 over 22
+-- complete weeks, weekly reach against the sum of its own daily rows:
+--
+--   0.7375 0.6954 0.6850 0.6861 0.6918 0.6809 0.6927 0.6865 0.6690
+--   0.7053 0.6837 0.7203 0.6543 0.6664 0.6304 0.6686 0.6742 0.6535
+--   0.6667 0.6819 0.6686 0.6575
+--
+-- Never above 0.74, never below 0.63. Over the whole feed the monthly
+-- figure is 0.55 of the daily sum. Adding days to make a month overstates
+-- reach by about 80%, which is why all three windows are synced and all
+-- three are kept.
+--
+-- THE SAME ROWS PROVE THE FEEDS AGREE. On the same 10,636 week-campaign
+-- pairs the impression totals are IDENTICAL, to the unit. The two reports
+-- cover exactly the same delivery; only the people-counting differs. That
+-- is what makes the ratios above a measurement rather than a coverage gap.
+--
+-- WHERE IT WOBBLES, and why there is no hard inequality anywhere here.
+-- Reach is a modelled estimate, so the arithmetic that "must" hold does
+-- not always. Of those 10,636 pairs, 255 (2.4%) have a weekly figure
+-- ABOVE the sum of their days, worst case 1.0419, and 25 have one BELOW
+-- their own largest single day, which is logically impossible. All are
+-- near-saturation campaigns bought on the Reach objective, where
+-- frequency sits barely over 1 and the two numbers converge until Meta's
+-- estimator noise decides the order. assert_meta_reach_deduplication
+-- therefore watches the AGGREGATE ratio, which is stable, and not the
+-- per-row inequality, which is not.
+--
+-- NO DE-DUPLICATION NEEDED. All three tables are already one row per
+-- period x campaign -- verified 2026-12-03: 62,519 / 11,519 / 4,828 rows
+-- against exactly that many distinct keys. They carry _weld_synced but no
+-- _weld_deleted_at, so there is no soft-delete filter to apply either.
+--
+-- frequency IS NOT CARRIED. The source publishes it and it is exactly
+-- impressions / reach -- verified identical on all 11,381 November daily
+-- rows, maximum difference 0.0000. A stored ratio averages wrong the
+-- moment Looker rolls it up, so v_campaign_reach rebuilds it with
+-- metrics.frequency over the two columns instead. Same rule as
+-- v_age_gender_reach_daily.
+
+SELECT
+  'day'                            AS period_type,
+  DATE(date)                       AS period_start,
+  DATE(date)                       AS period_end,
+  DATE(date) < CURRENT_DATE()      AS is_complete_period,
+  CAST(account_id  AS STRING)      AS account_id,
+  CAST(campaign_id AS STRING)      AS campaign_id,
+  campaign_name                    AS src_campaign_name,
+  CAST(reach       AS INT64)       AS reach,
+  CAST(impressions AS INT64)       AS impressions_same_grain,
+  spend                            AS spend_same_grain
+FROM ${ref({ schema: constants.DATASETS.meta, name: "reach_perday" })}
+WHERE date IS NOT NULL AND campaign_id IS NOT NULL
+
+UNION ALL
+
+SELECT
+  'week',
+  DATE(date_start),
+  DATE(date_stop),
+  DATE(date_stop) < CURRENT_DATE(),
+  CAST(account_id AS STRING),
+  CAST(campaign_id AS STRING),
+  campaign_name,
+  CAST(reach AS INT64),
+  CAST(impressions AS INT64),
+  spend
+FROM ${ref({ schema: constants.DATASETS.meta, name: "reach_perweek" })}
+WHERE date_start IS NOT NULL AND campaign_id IS NOT NULL
+
+UNION ALL
+
+SELECT
+  'month',
+  DATE(date_start),
+  DATE(date_stop),
+  DATE(date_stop) < CURRENT_DATE(),
+  CAST(account_id AS STRING),
+  CAST(campaign_id AS STRING),
+  campaign_name,
+  CAST(reach AS INT64),
+  CAST(impressions AS INT64),
+  spend
+FROM ${ref({ schema: constants.DATASETS.meta, name: "reach_permonth" })}
+WHERE date_start IS NOT NULL AND campaign_id IS NOT NULL

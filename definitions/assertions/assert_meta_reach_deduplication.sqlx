@@ -1,0 +1,94 @@
+config {
+  type: "assertion",
+  tags: ["meta", "monitoring"],
+  description: "Meta weekly reach must stay well below the sum of its own daily reach. The one check that proves the reach feed is still de-duplicating rather than adding days up — a failure no grain, null or freshness check can see, because every row would still look perfect."
+}
+
+-- An assertion FAILS if it returns rows. Empty result = healthy.
+--
+-- WHAT IT IS WATCHING FOR.
+--
+-- reach_perday, reach_perweek and reach_permonth are three Weld custom
+-- reports, hand-built on 2026-11-28. Each asks Meta for reach over a
+-- different window, and Meta de-duplicates inside that window: a person
+-- who saw the campaign on Monday and Thursday is two daily rows and one
+-- weekly person. That is the entire reason the three reports exist.
+--
+-- If the weekly report is ever rebuilt as a roll-up of days -- a Weld
+-- aggregation setting, a well-meant "optimisation", a connector change --
+-- the de-duplication disappears and nothing else notices. The grain stays
+-- unique. Nothing goes null. Freshness stays green. Spend and impressions
+-- stay exactly right, because only the people-counting changed. Every
+-- reach number in the warehouse simply inflates by about 45% and the
+-- charts keep drawing.
+--
+-- The ratio is the only witness.
+--
+-- MEASURED 2026-12-03 over all 22 complete weeks, weekly reach against
+-- the sum of the daily rows covering the same days and the same campaign:
+--
+--   0.7375 0.6954 0.6850 0.6861 0.6918 0.6809 0.6927 0.6865 0.6690
+--   0.7053 0.6837 0.7203 0.6543 0.6664 0.6304 0.6686 0.6742 0.6535
+--   0.6667 0.6819 0.6686 0.6575
+--
+-- Three months, never above 0.7375, never below 0.6304. The threshold is
+-- 0.90: far above that band, far below the 1.00 a roll-up would produce.
+--
+-- WHY THE AGGREGATE AND NOT THE ROW. Reach is a modelled estimate, so the
+-- inequality that "must" hold per campaign does not. Of 10,636
+-- week-campaign pairs, 255 have a weekly figure above the sum of their
+-- days and 25 have one below their own largest single day, which is
+-- logically impossible. All are near-saturation Reach-objective campaigns
+-- where frequency sits barely over 1 and the two numbers converge until
+-- estimator noise decides the order. A per-row check would fire every
+-- week on that noise and be ignored within a month. The aggregate is
+-- stable to three decimal places.
+--
+-- ONLY WEEKS WHOSE DAYS ARE ALL PRESENT ARE COMPARED. The gate is
+-- impressions: the two reports cover the same delivery, so when a week's
+-- impressions equal the sum of its days' impressions, the daily side is
+-- complete and the reach comparison is honest. Measured on the same date,
+-- 10,636 of 11,075 pairs pass that gate; the rest are campaigns whose
+-- daily rows the custom report did not deliver, and comparing those would
+-- read a coverage gap as a de-duplication failure.
+--
+-- The newest week is excluded by is_complete_period: a week still running
+-- has a reach figure that is still climbing.
+
+WITH saptamani AS (
+  SELECT campaign_id, period_start, period_end,
+         reach AS reach_saptamanal, impressions_same_grain AS impresii_saptamanale
+  FROM ${ref("fct_meta_campaign_reach")}
+  WHERE period_type = 'week'
+    AND is_complete_period
+),
+zile AS (
+  SELECT campaign_id, period_start AS zi, reach, impressions_same_grain AS impresii
+  FROM ${ref("fct_meta_campaign_reach")}
+  WHERE period_type = 'day'
+),
+pereche AS (
+  SELECT
+    s.period_start,
+    s.reach_saptamanal,
+    s.impresii_saptamanale,
+    SUM(z.reach)    AS suma_reach_zilnic,
+    SUM(z.impresii) AS suma_impresii_zilnice
+  FROM saptamani s
+  JOIN zile z
+    ON  z.campaign_id = s.campaign_id
+    AND z.zi BETWEEN s.period_start AND s.period_end
+  GROUP BY 1, 2, 3
+)
+SELECT
+  'weekly reach is no longer de-duplicated against its own days' AS problem,
+  CONCAT('saptamana ', CAST(period_start AS STRING),
+         ' — raport ', CAST(ROUND(SAFE_DIVIDE(SUM(reach_saptamanal),
+                                              SUM(suma_reach_zilnic)), 4) AS STRING),
+         ', prag ', '${dataform.projectConfig.vars.metaReachDeduplicationCeiling}') AS detail,
+  COUNT(*) AS rows_affected
+FROM pereche
+WHERE impresii_saptamanale = suma_impresii_zilnice
+GROUP BY period_start
+HAVING SAFE_DIVIDE(SUM(reach_saptamanal), SUM(suma_reach_zilnic))
+       > CAST('${dataform.projectConfig.vars.metaReachDeduplicationCeiling}' AS FLOAT64)

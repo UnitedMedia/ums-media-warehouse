@@ -16,14 +16,16 @@ config {
 --
 --   "how often did a 25-34 woman see this campaign on this day"   -> yes
 --   "which bucket was over-exposed"                               -> yes
---   "how many people did this campaign reach in October"          -> NO
+--   "how many people did this campaign reach in October"          -> ask
+--                                                     meta_reporting.v_campaign_reach
 --
--- The last one has no answer in the warehouse. It needs campaign-level
--- reach from facebook_ads_weld.campaign_insight, frozen since 2026-09-22.
--- Raised with the source owner 2026-11-09. Until it comes back, do not
--- substitute a SUM over this view: Meta de-duplicates each age bucket
--- separately, so the overlap between buckets is unbounded and the total
--- is wrong by an unknown amount rather than by a correctable one.
+-- The last one moved out of this view on 2026-12-03. v_campaign_reach has
+-- campaign-level reach by day, week and month, from three Weld custom
+-- reports built on 2026-11-28. Send the question there.
+--
+-- Do NOT answer it by summing this view instead: Meta de-duplicates each
+-- age bucket separately, so the overlap between buckets is unbounded and
+-- the total is wrong by an unknown amount rather than a correctable one.
 --
 -- EVEN AGGREGATING FREQUENCY NEEDS CARE. SUM(impressions) / SUM(reach)
 -- over several rows is arithmetically fine and semantically wrong, because

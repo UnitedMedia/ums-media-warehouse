@@ -41,6 +41,7 @@ correct no matter how Looker rolls it up; a ratio stored in a table does not.
 | Meta by age and gender **per campaign** | `meta_reporting.v_age_gender_daily` |
 | Meta by country, platform, device | `meta_reporting.v_breakdown_daily` |
 | Meta by placement — feed, reels, stories, right-hand column | `meta_reporting.v_placement_daily` |
+| Meta **how many people a campaign reached** — day, week or month | `meta_reporting.v_campaign_reach` |
 | CM360 by site or by creative, **with the real media cost in EUR** | `cm360_reporting.v_site_creative_daily` |
 | TikTok spend — the complete total | `tiktok_reporting.v_campaign_daily` |
 | TikTok by ad, creative, video performance | `tiktok_reporting.v_daily` |
@@ -194,12 +195,20 @@ ctr     = SUM(clicks)    / SUM(impressions)
 And filter `is_fx_converted = true`: CM360 has no currency, so it contributes
 clicks and impressions with a NULL `spend_eur`, dragging any euro rate down.
 
-**Reach is never additive.** `unique_reach` (DV360) and `total_reach` (CM360)
-are de-duplicated by the platform at one specific grain. A month's reach is not
-the sum of its days. In Looker Studio set those fields' aggregation to **MAX**,
-keep the reach views as their own data source, and never blend them with a
-delivery source — the blend fans reach rows out against delivery rows and both
-sides come out wrong.
+**Reach is never additive.** `unique_reach` (DV360), `total_reach` (CM360) and
+`reach` (Meta, TikTok, Teads, Adform) are de-duplicated by the platform at one
+specific grain. A month's reach is not the sum of its days. In Looker Studio set
+those fields' aggregation to **MAX**, keep the reach views as their own data
+source, and never blend them with a delivery source — the blend fans reach rows
+out against delivery rows and both sides come out wrong.
+
+Meta is the one channel where the non-additivity is **measured** rather than
+asserted, because its feed delivers the same campaigns over three windows.
+Across 22 complete weeks, weekly reach ran 0.63–0.74 of the sum of its own
+daily rows, while the impression totals on both sides were identical to the
+unit. Monthly runs 0.55. So adding days to build a month overstates reach by
+roughly 80%, and `v_campaign_reach` carries all three windows precisely so
+nobody has to.
 
 **Currency.** DV360 spend is in advertiser currency, Meta in account currency,
 CM360 has no currency column at all. Break out or filter by currency before
@@ -404,7 +413,8 @@ One further table in that dataset is written by **Keboola**, not Weld:
 | **`v_ad_daily`** | ad × day | **The main one, and it is wide.** Spend, impressions, clicks, link clicks, reach, frequency, CPM, CPC, CTR — plus every conversion metric as its own column, plus cost-per and ROAS for the common ones. Carries account, campaign, ad set and creative attributes including headline, primary text, CTA and thumbnail. |
 | **`v_demographics_daily`** | account × age × gender × day | Spend, impressions, clicks, reach **and conversions** — post engagements, leads, the lot. Account grain: Meta's demographics feed has no campaign or ad key, so campaign name cannot be added. |
 | **`v_age_gender_daily`** | campaign × age × gender × day | **The only demographic view with a campaign name.** Spend (native and euro), impressions, all-interaction clicks, **link clicks** and each bucket's share of its campaign. Reach is not here on purpose — see `v_age_gender_reach_daily`. Conversions are still missing: `demographics_age_and_gender_actions` has them but only at account grain. |
-| **`v_age_gender_reach_daily`** | campaign × age × gender × asset × day | **Reach and frequency by demographic.** Quarantined like the DV360, CM360 and Teads reach views — never blend it with the one above. Answers "how often did a 25-34 woman see this"; does **not** answer "how many people did this campaign reach", which needs `campaign_insight` (frozen since 2026-09-22). |
+| **`v_age_gender_reach_daily`** | campaign × age × gender × asset × day | **Reach and frequency by demographic.** Quarantined like the DV360, CM360 and Teads reach views — never blend it with the one above. Answers "how often did a 25-34 woman see this"; for "how many people did this campaign reach" use `v_campaign_reach`. |
+| **`v_campaign_reach`** | campaign × period | **Campaign-level reach, frequency and cost per reached person**, over a day, a week or a month. `period_type` is the first column and must be filtered to one value — the three windows are the same delivery counted three times. Reach de-duplicates inside a window, so a month is **not** the sum of its days: measured, the week runs 0.63–0.74 of its daily sum and the month 0.55. |
 | `v_breakdown_daily` | breakdown slice × day | Age, gender, country, publisher platform, device — the raw five, in one shape. |
 | **`v_placement_daily`** | ad × platform × position × device × day | **The only view with `platform_position`.** Feed vs reels vs stories vs right-hand column vs marketplace, split by device, with each placement's share of its campaign's impressions. Spend, impressions, clicks, CPM, CPC, CTR. No reach and no conversions — neither exists at this grain. Starts **2026-10-11**; a chart spanning September shows it empty. |
 
@@ -480,6 +490,7 @@ All three facts **require a date filter on every query**.
 | `fct_meta_breakdown_daily` | breakdown slice × day | |
 | `fct_meta_age_gender_daily` | campaign × age × gender × day | The only Meta demographic fact with a campaign key. Complete since 2026-11-09 — before that staging dropped rows differing only by asset id, costing 694,133 impressions in October. |
 | `fct_meta_age_gender_reach_daily` | campaign × age × gender × asset × day | Reach, quarantined. The asset id is part of the key: drop it and the reach above it is two overlapping audiences added together. |
+| `fct_meta_campaign_reach` | period type × period × campaign | Campaign-level reach for day, week and month in one table. Quarantined: its impression and spend columns are named `*_same_grain` because they are frequency's and cost-per-person's denominators, not delivery. |
 | `dim_meta_ad` | ad | Account, campaign, ad set and creative flattened into one row. No dates, no metrics, so it cannot double-count. |
 
 ---

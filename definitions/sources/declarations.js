@@ -222,6 +222,33 @@ const META_TABLES = [
   // nearly-identical name is the whole reason this comment is this long.
   "platform_position_device_keboola_v3_insights",
 
+  // CAMPAIGN-LEVEL REACH, the thing this warehouse did not have.
+  //
+  // Hand-built Weld custom reports, created 2026-11-28: fields Reach,
+  // Impressions, Frequency, Spend at campaign level, one report per
+  // aggregation. They replace facebook_ads_weld.campaign_insight, which
+  // has been frozen since 2026-09-22 and whose absence is recorded in
+  // fct_meta_age_gender_reach_daily.
+  //
+  // THREE TABLES, ONE MEASURE, THREE WINDOWS. Reach de-duplicates over
+  // whatever window Meta was asked for, so these are not roll-ups of each
+  // other and none can be derived from another. Verified over 22 complete
+  // weeks: the weekly figure runs 0.63-0.74 of the sum of its own days,
+  // and the monthly 0.55. Summing days to get a month overstates it by
+  // about 80%.
+  //
+  // THEIR IMPRESSIONS ARE NOT DELIVERY. They are the same spend as
+  // ad_roas_insight, counted again -- reconciled 2026-12-03 over November
+  // at 0.9955 on impressions and 0.991 on spend. The impression column
+  // exists so frequency has a denominator, and staging renames it to say
+  // so. fct_meta_ad_daily remains the only Meta delivery source.
+  //
+  // reach_perday keys on `date`; the other two on date_start + date_stop.
+  // All three carry _weld_synced and none carries _weld_deleted_at.
+  "reach_perday",
+  "reach_perweek",
+  "reach_permonth",
+
   "demographics_country_ad",
   "demographics_delivery_platform_ad",
   "demographics_delivery_platform_and_device", // no ad_id

@@ -54,3 +54,15 @@ vars:
   # account currency. Anything above this means de-duplication changed
   # the money.
   metaSpendTolerance: "0.01"
+
+  # Meta weekly reach as a share of the sum of its own daily reach.
+  # Reach de-duplicates over the window it was asked for, so the weekly
+  # figure MUST come in well under the daily sum. Measured 2026-12-03
+  # over 22 complete weeks it ran 0.6304 to 0.7375, never outside that
+  # band. If a sync is ever switched to roll days up instead of asking
+  # Meta for a weekly figure, this ratio goes to 1.00 and every reach
+  # number in the warehouse silently inflates by about 45% -- with no
+  # grain break, no null and no freshness miss to catch it.
+  #
+  # 0.90 sits far above three months of noise and far below the failure.
+  metaReachDeduplicationCeiling: "0.90"
