@@ -1,0 +1,59 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.linkedin_reporting,
+  name: "v_daily",
+  tags: ["linkedin", "reporting"],
+  description: "LinkedIn day x campaign. The Looker Studio surface for the channel. Mixed currencies — use cost_eur for anything that crosses accounts.",
+  columns: {
+    cost: "In the account's OWN currency, EUR or USD. Summing this across accounts adds dollars to euros. Use cost_eur.",
+    cost_eur: "Converted at the month's rate from dim_fx_rate. USD only has rates from 2026-11 onwards, so earlier USD rows come back NULL — check is_fx_converted rather than assuming.",
+    currency: "Comes from the account, not the delivery row. Two accounts share the name 'MCCANNPR_1' and bill in different currencies, so group by account_id, never by name.",
+    ctr: "Computed over landing_page_clicks, the destination figure. ctr_chargeable beside it uses LinkedIn's own `clicks`, which also counts reactions, comments and company-page clicks — on a BRAND_AWARENESS campaign the two differ by five times.",
+    completion_rate: "video_completions over video_starts. LinkedIn does publish starts, so this is the real completion rate, not the per-impression proxy DV360 and TikTok have to use."
+  }
+}
+
+SELECT
+  f.date,
+  DATE_TRUNC(f.date, WEEK(MONDAY)) AS week,
+  DATE_TRUNC(f.date, MONTH)        AS month,
+
+  f.account_id,
+  f.account_name,
+  a.is_name_ambiguous,
+  f.currency,
+  f.campaign_group_id,
+  f.campaign_group_name,
+  f.campaign_id,
+  f.campaign_name,
+  f.objective_type,
+  f.format,
+
+  f.impressions,
+  f.clicks,
+  f.landing_page_clicks,
+  f.engagements,
+  f.video_starts,
+  f.video_views,
+  f.video_completions,
+  f.conversions,
+  f.cost,
+  SAFE_DIVIDE(f.cost, fx.rate_to_eur) AS cost_eur,
+  fx.rate_to_eur                      AS fx_rate_to_eur,
+  (fx.rate_to_eur IS NOT NULL)        AS is_fx_converted,
+
+  ${metrics.cpm("f.cost", "f.impressions")}                      AS cpm,
+  ${metrics.ctr("f.landing_page_clicks", "f.impressions")}       AS ctr,
+  ${metrics.ctr("f.clicks", "f.impressions")}                    AS ctr_chargeable,
+  ${metrics.cpc("f.cost", "f.landing_page_clicks")}              AS cpc,
+  ${metrics.interactionRate("f.engagements", "f.impressions")}   AS engagement_rate,
+  ${metrics.viewRate("f.video_views", "f.impressions")}          AS view_rate,
+  ${metrics.completionRate("f.video_completions", "f.video_starts")} AS completion_rate,
+  ${metrics.cpa("f.cost", "f.conversions")}                      AS cpa,
+  ${metrics.cpm("SAFE_DIVIDE(f.cost, fx.rate_to_eur)", "f.impressions")}        AS cpm_eur,
+  ${metrics.cpc("SAFE_DIVIDE(f.cost, fx.rate_to_eur)", "f.landing_page_clicks")} AS cpc_eur
+FROM ${ref("fct_linkedin_campaign_daily")} f
+LEFT JOIN ${ref("dim_linkedin_account")} a USING (account_id)
+LEFT JOIN ${ref("dim_fx_rate")} fx
+  ON fx.month    = DATE_TRUNC(f.date, MONTH)
+ AND fx.currency = f.currency

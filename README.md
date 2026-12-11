@@ -2,7 +2,7 @@
 
 Dataform project for the UMS advertising warehouse in `ums-digital-core-automation`.
 One repo for every paid channel: DV360, CM360, Meta, TikTok, Google Ads,
-Teads, Taboola, Adform and ChatGPT Ads are modelled here today.
+Teads, Taboola, Adform, ChatGPT Ads and LinkedIn are modelled here today.
 
 Everything in `definitions/` supersedes the hand-run scripts in `all_scripts/`.
 Those are kept as the record of what was deployed before; nothing reads them.
@@ -780,6 +780,68 @@ either asserted on or surfaced in `v_data_gaps`.
   straight through, zero rows without a rate.
 - `ctr`, `cpc` and `cpm` arrive pre-computed and are staged with an `src_`
   prefix, audit only. The reporting layer recomputes them over the sums.
+
+**LinkedIn**
+
+- **Landed 2026-12-10**, the tenth channel, from Weld in `weld_linkedin_ads`.
+  78 accounts, 2,288 campaigns, 28,847 delivery rows from 2020-01-23. Clean:
+  28,847 rows for 28,847 (date, campaign) keys and 56,443 for 56,443
+  (date, creative) keys, over the whole history.
+- **NOT `keboola_linkedin`.** That dataset landed the same morning and is
+  empty — ten tables, no delivery rows, and one account (`511096525`, USD,
+  `BILLING_HOLD`) that appears nowhere in two years of LinkedIn history. The
+  extractor was authorised against an account that has never run media.
+- **The only channel the legacy `MASTER_TABLE` pipeline already covered**, so
+  it is the only one with an outside figure to reconcile against. November
+  2026, on the 48 campaigns both sides carry: cost 15,819.47 against
+  15,820.16 (−0.004%), video views −0.02%, clicks +1.10%, impressions +1.45%,
+  engagements +2.2%. Money agrees to 69 cents in a month; the delivery counts
+  run slightly higher here because Weld re-syncs a rolling window and picks up
+  LinkedIn's restatements, while the legacy pipeline wrote each day once.
+  Fifteen campaigns are here and not there — 13 that never delivered at all,
+  and 2 from CloudXEdge worth 70.00 USD. None is there and not here.
+- **MASTER_TABLE has the currency wrong.** It stamps every LinkedIn row `EUR`.
+  13 of the 78 accounts bill in USD — `514451305`, ProCredit Bank Romania,
+  carries 3,615.78 "EUR" against Weld's 3,615.29 **USD** over 2026-02-01 to
+  03-30. Never converted, only relabelled. This project reads the currency
+  from the account and asserts it non-null.
+- **Account coverage differs in both directions, and that is all the rest of
+  the gap is.** Three accounts are in MASTER_TABLE only — 509590153 (RO-BMW),
+  506699955 (Akcenta), 509592158 (RO-MINI) — all stopped by 2026-07-30, so
+  anything needing them before 2026-08 has to read the legacy table. Going the
+  other way, 529450129 (CloudXEdge, USD, 5,209.08), 526570823 (BCR Asigurari,
+  894.89) and 557998072 (SSN, 350.00) are in Weld only over June–October.
+- **`clicks` is NOT destination clicks.** LinkedIn's `clicks` is its
+  *chargeable* click and counts reactions, comments, shares and company-page
+  clicks too. Over 2026: 79,516 against 37,795 `landing_page_clicks`, and the
+  ratio is set by the objective — 1.004 on WEBSITE_VISIT, 0.198 on
+  BRAND_AWARENESS, 0.116 on ENGAGEMENT. `core.fct_ad_performance_daily` reads
+  `landing_page_clicks`, the same decision as Meta's `inline_link_clicks`.
+  Both columns are on the mart.
+- **Second channel whose currency varies BETWEEN ACCOUNTS**, after ChatGPT
+  Ads: 65 EUR and 13 USD. `MCCANNPR_1` is the name of two different accounts
+  billing in two different currencies, so `dim_linkedin_account` flags
+  `is_name_ambiguous` — group by `account_id`, never by name.
+- **No soft deletes.** `google_ads` is the other Weld feed here and every one
+  of its stats tables needs `_weld_deleted_at IS NULL`. The only `_weld_`
+  column in this dataset is `_weld_synced`.
+- **No reach.** LinkedIn publishes `approximate_unique_impressions` and it is
+  NULL on every row, so there is no reach column rather than an empty one.
+- **The creative feed is a COMPLETE split** — ratio 1.0000 on both cost and
+  impressions over 2026. Unusual here: DV360's creative feed sits near 0.85
+  and TikTok's ad feed near 0.986. It is still a separate fact and is never
+  unioned with the campaign one.
+- **Over the WHOLE history the creative fact is the larger of the two**, 1.0322
+  on cost and 1.0475 on impressions, because it carries 128 creatives whose
+  campaigns LinkedIn no longer returns as entities — so they are missing from
+  the campaign feed too. 2,237 of its 56,443 rows cannot reach an account and
+  have no currency; **every one is dated 2025-08-26 or earlier and none is in
+  2026**. That is 3.15% of all-time cost and 0.00% of 2026. `cost_eur` is NULL
+  on them rather than wrong.
+- **The API and the UI disagree about the word "campaign".** API
+  `campaign_group` is what the UI calls a campaign; API `campaign` is what the
+  UI calls an ad group. This project follows the API throughout and carries
+  `campaign_group_name` so a screenshot can still be matched.
 
 **Cross-channel**
 

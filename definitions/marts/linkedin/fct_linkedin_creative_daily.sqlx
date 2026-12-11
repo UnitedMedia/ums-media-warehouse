@@ -1,0 +1,93 @@
+config {
+  type: "table",
+  schema: constants.SCHEMAS.linkedin_marts,
+  name: "fct_linkedin_creative_daily",
+  tags: ["linkedin", "marts"],
+  description: "LinkedIn delivery at day x creative — a creative IS the ad. The SAME money as fct_linkedin_campaign_daily split finer, never to be unioned with it.",
+  bigquery: {
+    partitionBy: "date",
+    clusterBy: ["account_id", "campaign_id", "creative_id"]
+  },
+  assertions: {
+    uniqueKey: ["date", "creative_id"],
+    nonNull: ["date", "creative_id"]
+  },
+  columns: {
+    currency: "Joined through creative -> campaign -> account. NULL on 2,237 of 56,443 rows, ALL of them dated 2025-08-26 or earlier and NONE in 2026 — LinkedIn stops returning entity records for old campaigns, so there is nothing to join to. That is why it is NOT asserted non-null here the way it is on the campaign fact. Those rows carry cost and cannot be converted; cost_eur comes back NULL on them, which is the honest answer.",
+    creative_label: "creative_name, falling back to creative_title and then to the id. LinkedIn does not require a creative to be named and most sponsored posts are not, so a raw name column would be mostly empty.",
+    cost: "In the account's currency. Totals to the same figure as fct_linkedin_campaign_daily — ratio 1.0000 on both cost and impressions over November 2026."
+  }
+}
+
+-- A COMPLETE SPLIT, WHICH IS WORTH SAYING BECAUSE IT IS UNUSUAL HERE.
+-- DV360's creative feed covers about 0.85 of backbone spend and TikTok's
+-- ad feed about 0.986, both because those platforms drop impressions they
+-- cannot attribute to a named creative. LinkedIn drops none. Measured
+-- 2026-12-11 against fct_linkedin_campaign_daily:
+--
+--                       cost ratio   impressions ratio
+--   2026                   1.0000             1.0000
+--   whole history          1.0322             1.0475
+--
+-- OVER 2026 THE TWO ARE THE SAME MONEY. Over the whole history this fact
+-- is the LARGER one, by 22,987.49 and 4,325,564 impressions, and that is
+-- not double counting -- it is delivery the campaign feed does not have
+-- at all. See the next paragraph.
+--
+-- IT IS STILL A SEPARATE FACT. Unioning it with the campaign fact counts
+-- the same delivery twice. They are separate Looker Studio data sources
+-- and that is deliberate.
+--
+-- 2,237 ROWS OF 56,443 CANNOT REACH AN ACCOUNT, so they arrive here with
+-- no campaign, no account and no currency:
+--
+--   2,221 rows / 128 creatives  the creative exists, its campaign does
+--                               not -- 22,987.49, 2016-04-25 to 2025-08-26
+--      16 rows /   5 creatives  no creative record either --
+--                               189.04, 2020-09-24 to 2025-08-25
+--
+-- EVERY ONE OF THEM IS DATED 2025-08-26 OR EARLIER. None is in 2026, and
+-- the unconvertible cost is 3.15% of this fact all-time and 0.00% of
+-- 2026. LinkedIn stops returning entity records for old campaigns, so
+-- these are history with no lineage left, not a broken sync.
+--
+-- They are kept rather than dropped. The money is real; silently
+-- discarding it would make the two facts disagree for no visible reason,
+-- and cost_eur is NULL on them anyway, which says so on every row.
+
+SELECT
+  f.date,
+  cr.account_id,
+  c.account_name,
+  c.currency_code             AS currency,
+  cr.campaign_id,
+  c.campaign_name,
+  f.creative_id,
+  COALESCE(cr.creative_name, cr.creative_title, f.creative_id) AS creative_label,
+  cr.review_status,
+  cr.is_serving,
+
+  f.impressions,
+  f.clicks,
+  f.landing_page_clicks,
+  f.company_page_clicks,
+  f.cost,
+  f.cost_usd,
+
+  f.engagements,
+  f.reactions,
+  f.comments,
+  f.shares,
+  f.follows,
+
+  f.video_starts,
+  f.video_views,
+  f.video_completions,
+
+  f.conversions,
+  f.leads
+FROM ${ref("stg_linkedin_creative_daily")} f
+LEFT JOIN ${ref("stg_linkedin_creative")}  cr USING (creative_id)
+LEFT JOIN ${ref("dim_linkedin_campaign")}  c  ON c.campaign_id = cr.campaign_id
+WHERE f.date IS NOT NULL
+  AND f.creative_id IS NOT NULL

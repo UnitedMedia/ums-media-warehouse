@@ -1,0 +1,47 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.linkedin_reporting,
+  name: "v_creative_daily",
+  tags: ["linkedin", "reporting"],
+  description: "LinkedIn by creative, at day x creative. The SAME spend as v_daily split a different way — its own Looker Studio data source, never blended with v_daily.",
+  columns: {
+    cost_eur: "Converted at the month's rate. Totals to the same figure as v_daily — the creative feed reproduces campaign-level cost at a ratio of 1.0000.",
+    creative_label: "The creative's name, its title, or its id, in that order. LinkedIn does not require a name and most sponsored posts do not have one."
+  }
+}
+
+SELECT
+  f.date,
+  DATE_TRUNC(f.date, WEEK(MONDAY)) AS week,
+  DATE_TRUNC(f.date, MONTH)        AS month,
+
+  f.account_id,
+  f.account_name,
+  f.currency,
+  f.campaign_id,
+  f.campaign_name,
+  f.creative_id,
+  f.creative_label,
+  f.review_status,
+
+  f.impressions,
+  f.clicks,
+  f.landing_page_clicks,
+  f.engagements,
+  f.video_starts,
+  f.video_views,
+  f.video_completions,
+  f.conversions,
+  f.cost,
+  SAFE_DIVIDE(f.cost, fx.rate_to_eur) AS cost_eur,
+  fx.rate_to_eur                      AS fx_rate_to_eur,
+  (fx.rate_to_eur IS NOT NULL)        AS is_fx_converted,
+
+  ${metrics.cpm("f.cost", "f.impressions")}                AS cpm,
+  ${metrics.ctr("f.landing_page_clicks", "f.impressions")} AS ctr,
+  ${metrics.cpc("f.cost", "f.landing_page_clicks")}        AS cpc,
+  ${metrics.completionRate("f.video_completions", "f.video_starts")} AS completion_rate
+FROM ${ref("fct_linkedin_creative_daily")} f
+LEFT JOIN ${ref("dim_fx_rate")} fx
+  ON fx.month    = DATE_TRUNC(f.date, MONTH)
+ AND fx.currency = f.currency

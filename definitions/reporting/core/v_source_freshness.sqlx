@@ -128,6 +128,15 @@ WITH latest AS (
   UNION ALL
   SELECT '${constants.CHANNEL.chatgptads}', 'country daily', MAX(date)
   FROM ${ref("fct_chatgptads_country_daily")}
+
+  -- LinkedIn --------------------------------------------------------------
+  UNION ALL
+  SELECT '${constants.CHANNEL.linkedin}', 'campaign daily', MAX(date)
+  FROM ${ref("fct_linkedin_campaign_daily")}
+
+  UNION ALL
+  SELECT '${constants.CHANNEL.linkedin}', 'creative daily', MAX(date)
+  FROM ${ref("fct_linkedin_creative_daily")}
 )
 SELECT
   channel,

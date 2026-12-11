@@ -1,0 +1,30 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.linkedin_staging,
+  name: "stg_linkedin_account",
+  tags: ["linkedin", "staging"],
+  description: "LinkedIn ad accounts. THE source of currency for this channel — 65 EUR accounts and 13 USD ones, stated per account.",
+  columns: {
+    currency_code: "EUR or USD. Fully populated — 78 of 78 on 2026-12-11. This is the only place the channel's currency exists; the delivery feed does not carry one.",
+    is_test: "LinkedIn's own test-account flag. FALSE on all 78 today. Kept so a test account cannot quietly enter a spend total.",
+    status: "ACTIVE on 77 of 78. Kept so a closed account is visible rather than silently still reporting."
+  }
+}
+
+-- NO _weld_deleted_at FILTER, AND THAT IS NOT AN OVERSIGHT.
+-- google_ads, the other Weld feed in this project, soft-deletes rows and
+-- every staging view over it filters `_weld_deleted_at IS NULL`. Checked
+-- 2026-12-11: the only _weld_ column anywhere in weld_linkedin_ads is
+-- _weld_synced. There is nothing to filter, and writing the filter would
+-- fail to compile rather than quietly do nothing.
+
+SELECT
+  id                  AS account_id,
+  name                AS account_name,
+  currency            AS currency_code,
+  status,
+  type                AS account_type,
+  test                AS is_test,
+  created_time,
+  last_modified_time
+FROM ${ref({ schema: constants.DATASETS.linkedin, name: "account" })}

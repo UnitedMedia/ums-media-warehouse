@@ -1,0 +1,54 @@
+config {
+  type: "table",
+  schema: constants.SCHEMAS.linkedin_marts,
+  name: "dim_linkedin_account",
+  tags: ["linkedin", "marts"],
+  description: "One row per LinkedIn ad account, carrying the currency every other model in this channel depends on.",
+  bigquery: { clusterBy: ["account_id"] },
+  assertions: {
+    uniqueKey: ["account_id"],
+    nonNull: ["account_id", "currency_code"]
+  },
+  columns: {
+    currency_code: "EUR or USD. The nonNull assertion above is the important one: if this ever arrives empty, spend for that account stops converting and the assertion says so instead of the money quietly vanishing from euro totals.",
+    is_name_ambiguous: "TRUE where another account shares this exact name. Six accounts are in that position across four names, and ONE of those pairs — 'MCCANNPR_1' — bills in two different currencies. Anything joining this channel by NAME rather than by id is wrong.",
+    has_delivery: "FALSE for accounts with no rows in the delivery feed. Nothing is excluded on account of it; it is here so an account that has never spent is visible as such."
+  }
+}
+
+-- THE nonNull ON currency_code IS THE POINT OF THIS TABLE, and this
+-- channel has the one case in the warehouse where it is already known to
+-- have gone wrong somewhere else.
+--
+-- The legacy MASTER_TABLE pipeline stamps EVERY LinkedIn row 'EUR'.
+-- Account 514451305, ProCredit Bank Romania, bills in USD: over
+-- 2026-02-01 to 2026-03-30 Weld reports 3,615.29 USD and MASTER_TABLE
+-- carries 3,615.78 labelled EUR. Same money, wrong currency, added
+-- straight into euro totals at a rate of 1.0.
+--
+-- Measured 2026-12-11: 78 accounts, 65 EUR and 13 USD, none with a null
+-- currency and none flagged as a test account.
+
+WITH delivered AS (
+  SELECT DISTINCT c.account_id
+  FROM ${ref("stg_linkedin_campaign_daily")} f
+  JOIN ${ref("stg_linkedin_campaign")}       c USING (campaign_id)
+),
+name_counts AS (
+  SELECT account_name, COUNT(*) AS n
+  FROM ${ref("stg_linkedin_account")}
+  GROUP BY 1
+)
+
+SELECT
+  a.account_id,
+  a.account_name,
+  a.currency_code,
+  a.status,
+  a.account_type,
+  a.is_test,
+  (n.n > 1)                   AS is_name_ambiguous,
+  (d.account_id IS NOT NULL)  AS has_delivery
+FROM ${ref("stg_linkedin_account")} a
+LEFT JOIN delivered   d USING (account_id)
+LEFT JOIN name_counts n USING (account_name)

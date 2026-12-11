@@ -1,0 +1,37 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.linkedin_staging,
+  name: "stg_linkedin_campaign",
+  tags: ["linkedin", "staging"],
+  description: "LinkedIn campaigns. THE ONLY PATH from a delivery row to the account that bills it — ad_analytics_by_campaign carries campaign_id and nothing else.",
+  columns: {
+    account_id: "Without this join there is no currency, no client and no advertiser on any LinkedIn fact. Everything downstream goes through here.",
+    objective_type: "WEBSITE_VISIT, BRAND_AWARENESS, ENGAGEMENT, VIDEO_VIEW or WEBSITE_CONVERSION. Read it before comparing clicks across campaigns — see the clicks note on fct_linkedin_campaign_daily.",
+    campaign_group_id: "What the LinkedIn UI calls a campaign group. The UI's 'campaign' is this level, and LinkedIn's API 'campaign' is what the UI calls an ad group. Nothing here renames them; the API's words are used throughout."
+  }
+}
+
+SELECT
+  id                          AS campaign_id,
+  name                        AS campaign_name,
+  account_id,
+  campaign_group_id,
+  status,
+  type                        AS campaign_type,
+  format,
+  objective_type,
+  optimization_target_type,
+  cost_type,
+  creative_selection,
+  unit_cost_amount,
+  unit_cost_currency_code,
+  daily_budget_amount,
+  daily_budget_currency_code,
+  DATE(run_schedule_start)    AS flight_start,
+  DATE(run_schedule_end)      AS flight_end,
+  locale_country,
+  locale_language,
+  test                        AS is_test,
+  created_time,
+  last_modified_time
+FROM ${ref({ schema: constants.DATASETS.linkedin, name: "campaign" })}

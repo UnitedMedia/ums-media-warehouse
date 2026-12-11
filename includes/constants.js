@@ -47,6 +47,19 @@ const DATASETS = {
   // first channel here with MIXED currencies inside one feed -- 12 RON
   // accounts and 4 EUR ones, stated per account by the source.
   chatgptads: "keboola_chatgptads",
+
+  // LinkedIn (Weld). Arrived 2026-12-10. The FIRST channel modelled here
+  // that the legacy MASTER_TABLE pipeline already covered, which is why
+  // it is also the only one with an outside figure to reconcile against
+  // -- see the note on fct_linkedin_campaign_daily.
+  //
+  // NOT keboola_linkedin. That dataset landed the same morning and is
+  // empty: ten tables, no delivery rows, and a single account
+  // (511096525, USD, BILLING_HOLD) that appears nowhere in two years of
+  // LinkedIn history. The extractor was authorised against an account
+  // that has never run media. Weld is the working feed.
+  linkedin:  "weld_linkedin_ads",
+
   final:     "FINAL_TABLES",      // hand-built reference data that predates
                                   // this project. Home of MonthlyExchangeRate.
 };
@@ -99,6 +112,10 @@ const SCHEMAS = {
   chatgptads_marts:     "chatgptads_marts",
   chatgptads_reporting: "chatgptads_reporting",
 
+  linkedin_staging:     "linkedin_staging",
+  linkedin_marts:       "linkedin_marts",
+  linkedin_reporting:   "linkedin_reporting",
+
   core_staging:    "core_staging",
   core:            "core",      // cross-channel, channel-agnostic schema
   core_seeds:      "core_seeds",
@@ -116,6 +133,7 @@ const CHANNEL = {
   taboola: "Taboola",
   adform:  "Adform",
   chatgptads: "ChatGPT Ads",
+  linkedin: "LinkedIn",
 };
 
 // Every partitioned fact in this project is PARTITION BY date. Some

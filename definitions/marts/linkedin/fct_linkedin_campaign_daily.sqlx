@@ -1,0 +1,106 @@
+config {
+  type: "table",
+  schema: constants.SCHEMAS.linkedin_marts,
+  name: "fct_linkedin_campaign_daily",
+  tags: ["linkedin", "marts"],
+  description: "THE LinkedIn fact. Day x campaign, with the account currency attached. core.fct_ad_performance_daily reads it directly — this already is campaign grain.",
+  bigquery: {
+    partitionBy: "date",
+    clusterBy: ["account_id", "campaign_id"]
+  },
+  assertions: {
+    uniqueKey: ["date", "campaign_id"],
+    nonNull: ["date", "campaign_id", "currency"]
+  },
+  columns: {
+    currency: "Joined from dim_linkedin_campaign, which inherits it from the account. Asserted non-null — spend that cannot name its own currency cannot be converted, and this fails loudly rather than silently.",
+    cost: "In the account's own currency, EUR or USD. Convert through dim_fx_rate; do not add euros and dollars together.",
+    clicks: "LinkedIn's CHARGEABLE clicks. NOT clicks to the destination — they include reactions, comments, shares and company-page clicks. Use landing_page_clicks for destination traffic, and see the note in the body before putting this on a chart beside another channel's clicks.",
+    landing_page_clicks: "Clicks that went to the advertiser's site. This is what core.fct_ad_performance_daily reads as `clicks`, so LinkedIn means the same thing there as every other channel.",
+    video_views: "LinkedIn counts a view at 2 seconds. NOT a completed play — video_completions is that. Do not equate it with DV360 Complete_Views_Video or TikTok video_views_p100.",
+    conversions: "external_website_conversions, LinkedIn's own attributed conversion. one_click_leads is carried separately and is 0 across the whole 2026 history.",
+    reach: "NOT AVAILABLE. LinkedIn publishes approximate_unique_impressions and it is NULL on every row of the feed, so there is no reach column here at all rather than one that is always empty."
+  }
+}
+
+-- WHY THE CURRENCY JOIN IS THE REASON THIS FACT EXISTS.
+-- Cost here is meaningless without knowing which currency it is in, and
+-- the delivery feed does not say. 65 accounts bill in EUR and 13 in USD.
+--
+-- THE LEGACY PIPELINE GETS THIS WRONG, which is why it is spelled out.
+-- FINAL_TABLES.MASTER_TABLE stamps every LinkedIn row 'EUR'. Account
+-- 514451305, ProCredit Bank Romania, is a USD account: over 2026-02-01
+-- to 2026-03-30 Weld reports 3,615.29 USD against MASTER_TABLE's 3,615.78
+-- EUR. The figure was never converted, only relabelled.
+--
+-- RECONCILED AGAINST MASTER_TABLE, November 2026, on the 48 campaigns
+-- both sides carry:
+--
+--                    Weld        MASTER_TABLE      diff
+--   cost          15,819.47        15,820.16     -0.004%
+--   video views      112,562          112,581     -0.02%
+--   clicks            12,254           12,121     +1.10%
+--   impressions    1,408,122        1,387,971     +1.45%
+--   engagements       19,573           19,147     +2.2%
+--
+-- Money agrees to 69 cents in a month. The delivery counts run slightly
+-- HIGHER here, which is the expected direction: Weld re-syncs a rolling
+-- window and picks up LinkedIn's restatements, while the legacy pipeline
+-- wrote each day once and never read it again.
+--
+-- Fifteen further campaigns appear only here and none appears only in
+-- MASTER_TABLE. Thirteen of the fifteen carry no delivery at all -- they
+-- exist and never ran -- and the other two are CloudXEdge, a USD account
+-- the legacy pipeline does not carry, worth 70.00 USD on 3,120
+-- impressions.
+--
+-- THREE ACCOUNTS ARE IN MASTER_TABLE AND NOT IN WELD: 509590153 (RO -
+-- BMW), 506699955 (Akcenta Romania) and 509592158 (RO - MINI). All three
+-- stopped delivering before this feed was built -- the latest is
+-- 2026-07-30 -- so they are history that lives only in the legacy table,
+-- not a gap in the sync. Anything needing LinkedIn before 2026-08 has to
+-- read MASTER_TABLE for those three.
+--
+-- NO DE-DUPLICATION, NO ROLL-UP. The source is already one row per day
+-- per campaign, 1:1 over its whole history. The GROUP BY below exists to
+-- satisfy the uniqueKey assertion's grain, not to collapse anything.
+
+SELECT
+  f.date,
+  c.account_id,
+  ANY_VALUE(c.account_name)   AS account_name,
+  ANY_VALUE(c.currency_code)  AS currency,
+  f.campaign_id,
+  ANY_VALUE(c.campaign_name)  AS campaign_name,
+  ANY_VALUE(c.campaign_group_id)   AS campaign_group_id,
+  ANY_VALUE(c.campaign_group_name) AS campaign_group_name,
+  ANY_VALUE(c.objective_type) AS objective_type,
+  ANY_VALUE(c.format)         AS format,
+
+  SUM(f.impressions)          AS impressions,
+  SUM(f.clicks)               AS clicks,
+  SUM(f.landing_page_clicks)  AS landing_page_clicks,
+  SUM(f.company_page_clicks)  AS company_page_clicks,
+  SUM(f.cost)                 AS cost,
+  SUM(f.cost_usd)             AS cost_usd,
+
+  SUM(f.engagements)          AS engagements,
+  SUM(f.reactions)            AS reactions,
+  SUM(f.comments)             AS comments,
+  SUM(f.shares)               AS shares,
+  SUM(f.follows)              AS follows,
+
+  SUM(f.video_starts)         AS video_starts,
+  SUM(f.video_views)          AS video_views,
+  SUM(f.video_completions)    AS video_completions,
+
+  SUM(f.conversions)          AS conversions,
+  SUM(f.leads)                AS leads,
+
+  SUM(f.viral_impressions)    AS viral_impressions,
+  SUM(f.viral_clicks)         AS viral_clicks
+FROM ${ref("stg_linkedin_campaign_daily")} f
+LEFT JOIN ${ref("dim_linkedin_campaign")}  c USING (campaign_id)
+WHERE f.date IS NOT NULL
+  AND f.campaign_id IS NOT NULL
+GROUP BY f.date, c.account_id, f.campaign_id

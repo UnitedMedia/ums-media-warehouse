@@ -1,0 +1,26 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.linkedin_staging,
+  name: "stg_linkedin_creative",
+  tags: ["linkedin", "staging"],
+  description: "LinkedIn creatives. A creative here IS the ad — this is the ad entity, named the way LinkedIn names it.",
+  columns: {
+    creative_name: "Often NULL. LinkedIn does not require a creative to be named, and most sponsored posts are not. dim_linkedin_creative falls back to the title, then to the id.",
+    review_status: "LinkedIn's own approval state. Carried so a rejected creative that spent nothing is distinguishable from one that was never served."
+  }
+}
+
+SELECT
+  id                  AS creative_id,
+  campaign_id,
+  account_id,
+  name                AS creative_name,
+  title               AS creative_title,
+  content_reference,
+  intended_status,
+  review_status,
+  is_serving,
+  is_test,
+  created_at,
+  last_modified_at
+FROM ${ref({ schema: constants.DATASETS.linkedin, name: "creative" })}

@@ -1,0 +1,53 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.linkedin_staging,
+  name: "stg_linkedin_creative_daily",
+  tags: ["linkedin", "staging"],
+  description: "LinkedIn delivery at day x creative. The SAME money as stg_linkedin_campaign_daily split by ad — reproduces it at a ratio of 1.0000 on impressions and cost.",
+  columns: {
+    date: "DATE(date), lossless — same TIMESTAMP-at-midnight shape as the campaign feed.",
+    cost: "In the account's currency. Reaches the account through creative -> campaign -> account; the creative feed carries no account_id of its own that can be trusted over the campaign's."
+  }
+}
+
+-- 56,443 rows, 56,443 distinct (date, creative_id). 1:1, no
+-- de-duplication, same rule as the campaign feed.
+--
+-- IT IS A COMPLETE SPLIT, NOT A SAMPLE. Measured over 2026 against
+-- stg_linkedin_campaign_daily: impressions 1.0000 and cost 1.0000. This
+-- is unusual -- DV360's creative feed sits near 0.85 and TikTok's ad feed
+-- near 0.986, both because those platforms cannot attribute every
+-- impression to a named creative. LinkedIn can.
+--
+-- Over the whole history the ratios are 1.0475 and 1.0322 INSTEAD, and
+-- this feed is the larger one. That is 128 creatives whose campaigns
+-- LinkedIn no longer returns, all of them stopping by 2025-08-26 -- see
+-- fct_linkedin_creative_daily.
+--
+-- It is still NOT unioned with the campaign fact anywhere. Same delivery
+-- counted twice; the reporting views keep them as separate data sources.
+
+SELECT
+  DATE(date)                            AS date,
+  creative_id,
+
+  CAST(impressions          AS INT64)   AS impressions,
+  CAST(clicks               AS INT64)   AS clicks,
+  CAST(landing_page_clicks  AS INT64)   AS landing_page_clicks,
+  CAST(company_page_clicks  AS INT64)   AS company_page_clicks,
+  CAST(cost_in_local_currency AS FLOAT64) AS cost,
+  CAST(cost_in_usd          AS FLOAT64) AS cost_usd,
+
+  CAST(total_engagements    AS INT64)   AS engagements,
+  CAST(reactions            AS INT64)   AS reactions,
+  CAST(comments             AS INT64)   AS comments,
+  CAST(shares               AS INT64)   AS shares,
+  CAST(follows              AS INT64)   AS follows,
+
+  CAST(video_starts         AS INT64)   AS video_starts,
+  CAST(video_views          AS INT64)   AS video_views,
+  CAST(video_completions    AS INT64)   AS video_completions,
+
+  CAST(external_website_conversions AS INT64) AS conversions,
+  CAST(one_click_leads      AS INT64)   AS leads
+FROM ${ref({ schema: constants.DATASETS.linkedin, name: "ad_analytics_by_creative" })}

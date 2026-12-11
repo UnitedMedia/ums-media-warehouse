@@ -16,14 +16,14 @@ config {
     client_name: "Canonical client, resolved through seed_client_name_map. Falls back to the channel's own spelling when the seed has no row — group on THIS, never on advertiser_raw_name.",
     advertiser_raw_name: "Exactly what the channel calls the advertiser. Kept so an unmapped client can be traced back and added to the seed.",
     currency: "EUR for CM360 by assertion, not from the source -- the Keboola report has no currency column and the account owner confirmed on 2026-10-27 that it bills only in euros. Every other channel reads its own.",
-    spend_eur: "spend converted to euros at the month's rate. NULL where no rate exists; NULL means not convertible, it never silently means zero. CM360 converted from 2026-10-27, when its currency was confirmed as EUR. TABOOLA bills in USD and only converts from 2026-11-01, the first month MonthlyExchangeRate carries an ExchangeRateUSD — earlier months need those rates typed in before their spend reaches any euro total.",
+    spend_eur: "spend converted to euros at the month's rate. NULL where no rate exists; NULL means not convertible, it never silently means zero. CM360 converted from 2026-10-27, when its currency was confirmed as EUR. TABOOLA and the 13 USD LINKEDIN accounts only convert from 2026-11-01, the first month MonthlyExchangeRate carries an ExchangeRateUSD — earlier months need those rates typed in before their spend reaches any euro total. The legacy MASTER_TABLE pipeline instead labels those LinkedIn rows EUR and adds them in unconverted; this table does not.",
     fx_rate_to_eur: "The rate actually used, carried on the row so any euro figure can be traced back. 1.0 for EUR.",
     is_fx_converted: "FALSE where spend_eur is NULL. Filter on this before presenting a euro total, or sum only the rows that converted and say so.",
     conversions: "Each channel's OWN headline conversion count. These are NOT like for like — read conversions_definition on the same row before adding or comparing them.",
-    conversions_definition: "What produced the conversions figure on this row. Exists so nobody has to remember which channel means what. NULL on Teads, Taboola and Adform, which report no attributed conversion at all. Taboola is the odd one: every campaign bids MAX_CONVERSIONS and the feed still carries no conversion count.",
-    clicks: "Clicks to the destination, on every channel. DV360 and TikTok count only those natively; for Meta this is inline_link_clicks, NOT its `clicks` field, which also counts likes, comments and profile taps and would overstate Meta against the rest. CM360 reads its CAMPAIGN-level report, because its placement-level reports undercount clicks by about 65% — see the cm360_clicks CTE.",
-    interactions: "NULL for CM360, Teads, Taboola and Adform, none of which measures it. NULL means not measured; 0 would mean measured as zero.",
-    complete_views: "DV360, TikTok and Teads only. DV360 gives Complete_Views_Video, TikTok video_views_p100, Teads video_completes — all three mean the video played to the end. CM360 video_views and Meta views_3s do NOT, so they stay NULL rather than being silently equated."
+    conversions_definition: "What produced the conversions figure on this row. Exists so nobody has to remember which channel means what. NULL on Teads, Taboola, Adform and ChatGPT Ads, which report no attributed conversion at all. Taboola is the odd one: every campaign bids MAX_CONVERSIONS and the feed still carries no conversion count.",
+    clicks: "Clicks to the destination, on every channel. DV360 and TikTok count only those natively; for Meta this is inline_link_clicks and for LinkedIn landing_page_clicks, NOT either platform's own `clicks` field, which also counts likes, comments, shares and profile or company-page taps and would overstate them against the rest. CM360 reads its CAMPAIGN-level report, because its placement-level reports undercount clicks by about 65% — see the cm360_clicks CTE.",
+    interactions: "NULL for CM360, Teads, Taboola and Adform, none of which measures it. NULL means not measured; 0 would mean measured as zero. LinkedIn gives total_engagements, the same family of measurement as Google Ads interactions.",
+    complete_views: "DV360, TikTok, Teads and LinkedIn only. DV360 gives Complete_Views_Video, TikTok video_views_p100, Teads video_completes and LinkedIn video_completions — all four mean the video played to the end. CM360 video_views, Meta views_3s and LinkedIn's own 2-second video_views do NOT, so they stay NULL rather than being silently equated."
   }
 }
 
@@ -415,6 +415,60 @@ chatgptads AS (
   GROUP BY f.date, f.ad_account_id, f.campaign_id, f.currency
 ),
 
+-- LinkedIn. Already at campaign grain, so nothing is rolled up. SECOND
+-- channel here whose currency varies BETWEEN ACCOUNTS -- 65 bill in EUR
+-- and 13 in USD -- so currency is grouped on rather than ANY_VALUE'd,
+-- which it has to be anyway for this table's unique key.
+--
+-- CLICKS COME FROM landing_page_clicks, NOT FROM `clicks`. Same decision
+-- as Meta's inline_link_clicks and for the same reason: LinkedIn's
+-- `clicks` is its CHARGEABLE click, which also counts reactions,
+-- comments, shares and company-page clicks. Measured over 2026 it runs
+-- 79,516 against 37,795 landing-page clicks, and the gap is entirely in
+-- the objective:
+--
+--   WEBSITE_VISIT        1.004      WEBSITE_CONVERSION   1.00
+--   VIDEO_VIEW           0.225      BRAND_AWARENESS      0.198
+--   ENGAGEMENT           0.116
+--
+-- Taking `clicks` would hand LinkedIn a CTR five times the real one on
+-- every awareness campaign, against channels that count only destination
+-- clicks. fct_linkedin_campaign_daily carries both.
+--
+-- interactions is total_engagements -- LinkedIn's own engagement count,
+-- the same family of measurement as Google Ads interactions.
+--
+-- complete_views is video_completions, which genuinely means the video
+-- played to the end. LinkedIn's video_views counts a 2-second view and is
+-- NOT used here, the same way Meta views_3s and CM360 video_views are not.
+--
+-- NO REACH. LinkedIn publishes approximate_unique_impressions and it is
+-- NULL on every row of the feed.
+--
+-- THE LEGACY PIPELINE ALSO COVERS THIS CHANNEL and disagrees about
+-- currency: MASTER_TABLE stamps every LinkedIn row EUR, including the USD
+-- accounts. On money the two otherwise agree to 0.004% over November
+-- 2026 -- see fct_linkedin_campaign_daily for the full reconciliation.
+linkedin AS (
+  SELECT
+    f.date,
+    '${constants.CHANNEL.linkedin}'         AS channel,
+    ANY_VALUE(f.account_name)               AS advertiser_raw_name,
+    f.account_id                            AS advertiser_id,
+    ANY_VALUE(f.campaign_name)              AS campaign_name,
+    f.campaign_id                           AS campaign_id,
+    f.currency                              AS currency,
+    CAST(SUM(f.impressions)         AS INT64)   AS impressions,
+    CAST(SUM(f.landing_page_clicks) AS INT64)   AS clicks,
+    CAST(SUM(f.engagements)         AS INT64)   AS interactions,
+    CAST(SUM(f.video_completions)   AS INT64)   AS complete_views,
+    CAST(SUM(f.conversions)         AS FLOAT64) AS conversions,
+    'LinkedIn external website conversions'     AS conversions_definition,
+    CAST(SUM(f.cost)                AS FLOAT64) AS spend
+  FROM ${ref("fct_linkedin_campaign_daily")} f
+  GROUP BY f.date, f.account_id, f.campaign_id, f.currency
+),
+
 unioned AS (
   SELECT * FROM dv360
   UNION ALL
@@ -433,6 +487,8 @@ unioned AS (
   SELECT * FROM adform
   UNION ALL
   SELECT * FROM chatgptads
+  UNION ALL
+  SELECT * FROM linkedin
 )
 
 SELECT

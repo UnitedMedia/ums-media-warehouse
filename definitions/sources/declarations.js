@@ -585,6 +585,52 @@ const CHATGPTADS_TABLES = [
 ];
 
 // ---------------------------------------------------------------------
+// weld_linkedin_ads — Weld sync for LinkedIn Ads
+//
+// Arrived 2026-12-10. Four things are specific to this source:
+//
+//   * NO SOFT DELETES. google_ads is the other Weld feed here and every
+//     one of its stats tables carries _weld_deleted_at, which staging
+//     has to filter. Checked 2026-12-11: the ONLY _weld_ column in this
+//     dataset is _weld_synced. Nothing to filter, and adding the filter
+//     anyway would fail to compile.
+//
+//   * `date` IS A TIMESTAMP, always at 00:00:00 -- 28,847 rows of 28,847.
+//     DATE(date) is lossless here, not an assumption.
+//
+//   * `account`, `campaign` and `creative` are names this project already
+//     uses in facebook_ads_weld, tiktok_ads and google_ads. Four datasets,
+//     one name. Every ref is dataset-qualified.
+//
+//   * MIXED CURRENCIES, stated per account: 65 EUR and 13 USD of 78.
+//     Second channel here in that position after ChatGPT Ads, and the
+//     first where getting it wrong is already on record -- see
+//     fct_linkedin_campaign_daily.
+// ---------------------------------------------------------------------
+const LINKEDIN_TABLES = [
+  "account",       // 78 rows. THE source of currency.
+  "campaign",      // 2,288. Carries account_id, so it is also the only
+                   // path from delivery to the account that bills it.
+  "campaign_group",// 377. What the LinkedIn UI calls a campaign group;
+                   // declared because dim_linkedin_campaign names it.
+
+  // THE BACKBONE. 28,847 rows, 1,967 campaigns, 2020-01-23 onwards, and
+  // exactly 28,847 distinct (date, campaign_id) -- 1:1, so no
+  // de-duplication. 66 metric columns, of which about a dozen are read.
+  "ad_analytics_by_campaign",
+
+  // The same money at creative grain -- a LinkedIn creative IS the ad.
+  // 56,443 rows, unique on (date, creative_id), back to 2016-04-25.
+  // Over 2026 it reproduces campaign-level impressions and cost at a
+  // ratio of 1.0000 on both, so it is a complete split rather than a
+  // sample. Over the whole history it is the LARGER feed -- 1.0475 and
+  // 1.0322 -- because it carries 128 creatives whose campaigns LinkedIn
+  // no longer returns. See fct_linkedin_creative_daily.
+  "ad_analytics_by_creative",
+  "creative",      // 3,340. Names for the above.
+];
+
+// ---------------------------------------------------------------------
 // google_ads — Weld sync for Google Ads
 //
 // PHASE 1: campaign level only, which is what the cross-channel view
@@ -826,6 +872,14 @@ CHATGPTADS_TABLES.forEach(name => {
   declare({
     database: constants.RAW_PROJECT,
     schema: constants.DATASETS.chatgptads,
+    name: name,
+  });
+});
+
+LINKEDIN_TABLES.forEach(name => {
+  declare({
+    database: constants.RAW_PROJECT,
+    schema: constants.DATASETS.linkedin,
     name: name,
   });
 });

@@ -1,0 +1,62 @@
+config {
+  type: "table",
+  schema: constants.SCHEMAS.linkedin_marts,
+  name: "dim_linkedin_campaign",
+  tags: ["linkedin", "marts"],
+  description: "One row per LinkedIn campaign, with its account, currency and campaign group resolved. The only bridge between a delivery row and the account that bills it.",
+  bigquery: { clusterBy: ["account_id", "campaign_id"] },
+  assertions: {
+    uniqueKey: ["campaign_id"],
+    nonNull: ["campaign_id", "account_id", "currency_code"]
+  },
+  columns: {
+    currency_code: "Inherited from the account. Asserted non-null for the same reason as on dim_linkedin_account — spend that cannot name its own currency cannot be converted.",
+    objective_type: "Decides what `clicks` means on this campaign. WEBSITE_VISIT and WEBSITE_CONVERSION put essentially every click on the landing page; BRAND_AWARENESS and ENGAGEMENT put 80-88% of them on social actions instead.",
+    campaign_group_name: "LinkedIn's campaign GROUP. The UI calls this level a campaign and calls an API campaign an ad group. The API's names are used throughout this project; this column exists so a UI screenshot can still be matched to a row."
+  }
+}
+
+-- NAMING, ONCE, SO IT IS NOT RE-ARGUED.
+-- LinkedIn's API and LinkedIn's UI disagree about the word "campaign":
+--
+--   API campaign_group  ->  UI "campaign"
+--   API campaign        ->  UI "ad group"
+--
+-- Everything in this project follows the API, because that is what the
+-- data says and what campaign_id joins on. campaign_group_name is carried
+-- so nobody has to guess when comparing against a screenshot.
+--
+-- Referential integrity verified 2026-12-11: every one of the 2,288
+-- campaigns resolves to an account, and every one of the 28,847 delivery
+-- rows resolves to a campaign. The LEFT JOINs below are defensive, not a
+-- response to known gaps.
+
+SELECT
+  c.campaign_id,
+  c.campaign_name,
+  c.account_id,
+  a.account_name,
+  a.currency_code,
+  a.is_name_ambiguous AS is_account_name_ambiguous,
+  c.campaign_group_id,
+  g.name              AS campaign_group_name,
+  c.status,
+  c.campaign_type,
+  c.format,
+  c.objective_type,
+  c.optimization_target_type,
+  c.cost_type,
+  c.creative_selection,
+  c.unit_cost_amount,
+  c.unit_cost_currency_code,
+  c.daily_budget_amount,
+  c.daily_budget_currency_code,
+  c.flight_start,
+  c.flight_end,
+  c.locale_country,
+  c.locale_language,
+  c.is_test
+FROM ${ref("stg_linkedin_campaign")}  c
+LEFT JOIN ${ref("dim_linkedin_account")} a USING (account_id)
+LEFT JOIN ${ref({ schema: constants.DATASETS.linkedin, name: "campaign_group" })} g
+  ON g.id = c.campaign_group_id
