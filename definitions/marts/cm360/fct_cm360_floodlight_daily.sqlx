@@ -29,6 +29,27 @@ config {
 -- Incremental, append-only. 2,026 source rows over 10 days as of
 -- 2026-10-13 -- Floodlight is genuinely sparse, not broken.
 
+
+-- THE WINDOW, added 2026-12-17. Append-only captures a day ONCE, on the run
+-- that first saw it, and the CM360 report fills in over the days that follow.
+-- So every day froze at whatever had settled by then. Measured on this model
+-- before this block existed: 15 of the last 29 days disagreed with staging, 4,360
+-- conversions against 4,430.
+--
+-- The DELETE drops the last restatementWindowDays days so the predicate below
+-- reloads them. Older days are still loaded once and never revisited, so a
+-- date the source delivers late is still picked up, however old it is.
+--
+-- Found together with the same fault in fct_dv360_creative_daily and
+-- fct_dv360_inventory_daily. fct_cm360_reach_daily shares the pattern and
+-- measured clean, so it was left alone.
+
+pre_operations {
+  ${when(incremental(),
+    `DELETE FROM ${self()}
+     WHERE ${constants.allPartitions()}
+       AND date >= DATE_SUB(CURRENT_DATE(), INTERVAL ${dataform.projectConfig.vars.restatementWindowDays} DAY)`)}
+}
 SELECT
   date,
   advertiser_id,

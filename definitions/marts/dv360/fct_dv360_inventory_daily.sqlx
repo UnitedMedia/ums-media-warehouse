@@ -36,6 +36,30 @@ config {
 -- this table once with FULL REFRESH and it rebuilds from whatever the
 -- source currently holds.
 
+-- THE WINDOW. Append-only means a day is captured ONCE, on the run that
+-- first saw it, and DV360 fills inventory attribution in over the days
+-- that follow. So each day froze at whatever had settled by then.
+-- Measured 2026-12-17 before this block existed: 20 of the last 31 days
+-- disagreed with staging, and 9 December held 1,691.21 against staging's
+-- 20,034.59 -- eight per cent of it. The 12th, 13th and 14th were exact,
+-- because their first run happened to land after the source had settled.
+--
+-- Found alongside the same fault in fct_dv360_creative_daily, where it had
+-- taken creative coverage from 92.9% to 24.9% over three months with every
+-- freshness check green: the rows were present and nearly empty.
+--
+-- The DELETE drops the last restatementWindowDays days so the predicate
+-- below reloads them. Older days are still loaded once and never revisited,
+-- which keeps the backfill property the comment above describes: a date
+-- Keboola delivers late is still picked up, however old it is.
+
+pre_operations {
+  ${when(incremental(),
+    `DELETE FROM ${self()}
+     WHERE ${constants.allPartitions()}
+       AND date >= DATE_SUB(CURRENT_DATE(), INTERVAL ${dataform.projectConfig.vars.restatementWindowDays} DAY)`)}
+}
+
 SELECT
   date,
   advertiser_id,

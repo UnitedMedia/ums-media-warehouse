@@ -36,6 +36,32 @@ config {
 -- this table once with FULL REFRESH and it rebuilds from whatever the
 -- source currently holds.
 
+-- THE WINDOW. Everything above was true and still left the table wrong:
+-- append-only means a day is captured ONCE, on the run that first saw it,
+-- and DV360 fills creative attribution in over the following days. So each
+-- day froze at whatever had settled by then. Measured 2026-12-17 before
+-- this block existed: 8 December held 32.37 of the 3,398.19 that staging
+-- had, the 9th held 64.93 of 3,655.10, the 10th 38.14 of 3,518.86. Only
+-- the days whose first run happened to land late read correctly, which is
+-- why the damage looked like a weekend pattern and not like a bug.
+--
+-- Over October to December that was 23,436 EUR of delivery with no creative
+-- attached, and coverage fell 92.9% -> 65.1% -> 24.9% by month while every
+-- freshness check stayed green: both tables carried today's date, because
+-- the rows were there and nearly empty.
+--
+-- The DELETE drops the last restatementWindowDays days so the predicate
+-- below reloads them. Older days are still loaded once and never revisited,
+-- which keeps the backfill property the comment above describes: a date
+-- Keboola delivers late is still picked up, however old it is.
+
+pre_operations {
+  ${when(incremental(),
+    `DELETE FROM ${self()}
+     WHERE ${constants.allPartitions()}
+       AND date >= DATE_SUB(CURRENT_DATE(), INTERVAL ${dataform.projectConfig.vars.restatementWindowDays} DAY)`)}
+}
+
 SELECT
   date,
   advertiser_id,

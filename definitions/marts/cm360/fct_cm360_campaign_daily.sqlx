@@ -48,6 +48,30 @@ config {
 -- Conversions are summed across Floodlight activities because that is what
 -- the old column meant; fct_cm360_floodlight_daily has the detail.
 
+
+-- THE WINDOW, added 2026-12-17. Append-only captures a day ONCE, on the run
+-- that first saw it, and the CM360 report fills in over the days that follow.
+-- So every day froze at whatever had settled by then. Measured on this model
+-- before this block existed: 21 of the last 31 days disagreed with staging and the
+-- model held 61.8 of the 191.1 million impressions it should have, 32%.
+-- The weekend days read 1.00 because their first run happened to land after
+-- the source had settled. core.fct_ad_performance_daily takes CM360
+-- conversions from here, and held 57 of 4,765.
+--
+-- The DELETE drops the last restatementWindowDays days so the predicate below
+-- reloads them. Older days are still loaded once and never revisited, so a
+-- date the source delivers late is still picked up, however old it is.
+--
+-- Found together with the same fault in fct_dv360_creative_daily and
+-- fct_dv360_inventory_daily. fct_cm360_reach_daily shares the pattern and
+-- measured clean, so it was left alone.
+
+pre_operations {
+  ${when(incremental(),
+    `DELETE FROM ${self()}
+     WHERE ${constants.allPartitions()}
+       AND date >= DATE_SUB(CURRENT_DATE(), INTERVAL ${dataform.projectConfig.vars.restatementWindowDays} DAY)`)}
+}
 WITH delivery AS (
   SELECT
     date,

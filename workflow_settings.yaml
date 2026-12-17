@@ -22,6 +22,18 @@ vars:
   # a tolerance to encode here.
   freshnessThresholdDays: "2"
 
+  # How many recent days an append-only incremental mart RELOADS on every
+  # run. Without this those marts freeze each day at whatever the source
+  # held the first time they saw it, and DV360 fills creative and
+  # inventory attribution in over several days — measured 2026-12-17,
+  # fct_dv360_creative_daily held 32.37 of 3,398.19 for 8 December and
+  # fct_dv360_inventory_daily held 1,691 of 20,035 for the 9th.
+  #
+  # 10 days because DV360 was still revising the 11th on the 17th, six
+  # days later, and the window has to outlast the revisions. Raising it
+  # costs one DELETE plus one reload of that many partitions per run.
+  restatementWindowDays: "10"
+
   # DV360 creative-level spend normally sits near 0.85 of backbone spend
   # because DV360 drops impressions it cannot attribute to a creative.
   # Below this floor it is a new gap, not the known behaviour.
