@@ -97,6 +97,10 @@ WITH latest AS (
   SELECT '${constants.CHANNEL.gads}', 'audience daily', MAX(date)
   FROM ${ref("fct_gads_audience_daily")}
 
+  UNION ALL
+  SELECT '${constants.CHANNEL.gads}', 'asset group daily', MAX(date)
+  FROM ${ref("fct_gads_asset_group_daily")}
+
   -- Teads ----------------------------------------------------------------
   UNION ALL
   SELECT '${constants.CHANNEL.teads}', 'creative daily', MAX(date)

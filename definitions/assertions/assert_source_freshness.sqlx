@@ -43,7 +43,7 @@ WITH latest AS (
 
   -- CM360 ----------------------------------------------------------------
   UNION ALL
-  SELECT '${constants.CHANNEL.cm360}', 'placement hourly', MAX(date), ${dataform.projectConfig.vars.freshnessThresholdDays}
+  SELECT '${constants.CHANNEL.cm360}', 'placement daily', MAX(date), ${dataform.projectConfig.vars.freshnessThresholdDays}
   FROM ${ref("fct_cm360_placement_daily")}
 
   UNION ALL
@@ -99,6 +99,10 @@ WITH latest AS (
   UNION ALL
   SELECT '${constants.CHANNEL.gads}', 'audience daily', MAX(date), ${dataform.projectConfig.vars.freshnessThresholdDays}
   FROM ${ref("fct_gads_audience_daily")}
+
+  UNION ALL
+  SELECT '${constants.CHANNEL.gads}', 'asset group daily', MAX(date), ${dataform.projectConfig.vars.freshnessThresholdDays}
+  FROM ${ref("fct_gads_asset_group_daily")}
 
   -- Teads ----------------------------------------------------------------
   UNION ALL
