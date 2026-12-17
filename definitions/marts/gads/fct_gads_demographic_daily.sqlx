@@ -1,0 +1,122 @@
+config {
+  type: "table",
+  schema: constants.SCHEMAS.gads_marts,
+  name: "fct_gads_demographic_daily",
+  tags: ["gads", "marts"],
+  description: "Google Ads ad group x day x demographic x device. The three demographic cuts stacked into one table behind demographic_type. FILTER demographic_type BEFORE YOU SUM: each cut carries the FULL spend on its own, so leaving all three in triples the money. Within one cut the values are disjoint and total correctly. Performance Max is absent and nothing filters it out -- Google does not report demographics for PMax at all.",
+  bigquery: {
+    partitionBy: "date",
+    clusterBy: ["demographic_type", "account_id", "campaign_id", "adgroup_id"]
+  },
+  assertions: {
+    uniqueKey: ["date", "adgroup_id", "demographic_type", "demographic_value", "device"],
+    nonNull: ["date", "adgroup_id", "demographic_type", "demographic_value"],
+    rowConditions: [
+      "demographic_type IN ('GENDER', 'AGE_RANGE', 'PARENTAL_STATUS')",
+      "spend >= 0",
+      "impressions >= 0"
+    ]
+  },
+  columns: {
+    demographic_type: "GENDER, AGE_RANGE or PARENTAL_STATUS. ALWAYS filter on one. The three are separate views of the same delivery, not separate delivery.",
+    demographic_value: "The value within that cut, as the API spells it: MALE / FEMALE / UNDETERMINED, AGE_RANGE_18_24 through AGE_RANGE_65_UP plus AGE_RANGE_UNDETERMINED, or PARENT / NOT_A_PARENT / UNKNOWN.",
+    device: "MOBILE, DESKTOP, TABLET, CONNECTED_TV or OTHER. There is NO ad_network_type on this table -- the demographic views do not report it.",
+    spend: "Account currency, not EUR. This table does not join dim_fx_rate; fct_ad_performance_daily is where money gets converted.",
+    video_views: "metrics.video_trueview_views. NOT metrics.video_views, which the API does not have on these resources."
+  }
+}
+
+-- WHY ONE TABLE AND NOT THREE
+--
+-- Three Weld reports exist because GAQL takes one resource in FROM, but
+-- they return the same 30 columns and the same grain, differing only in
+-- which criterion field they name. Three marts would mean writing every
+-- reporting join three times.
+--
+-- THE TRAP THIS SHAPE CREATES, and the reason it is in the description,
+-- the column doc and the view: SUM(spend) across the whole table is three
+-- times the truth. Measured 2026-12-17, each cut independently totals
+-- 22,654,667 in native currency -- gender 22,654,667, age 22,655,246,
+-- parental 22,654,342, agreeing to five digits because they are the same
+-- delivery sliced three ways.
+--
+-- Inside one cut the values ARE disjoint, the way device is and the way
+-- Meta's and TikTok's breakdowns are NOT. Reconciled against
+-- ad_group_stats over 265,717 shared (date, ad group) pairs: ratio 1.0011
+-- on spend, 1,054 pairs differing by more than one per cent.
+--
+-- The 30% of demographic spend with no ad_group_stats row is not a fault
+-- here. ad_group_stats is almost empty before mid-August -- 104 rows in
+-- June and 1,529 in July against 200,000-plus a month from September --
+-- and from September to November the two match on every single pair.
+
+WITH unificat AS (
+  SELECT
+    date, account_id, account_currency, account_time_zone,
+    campaign_id, advertising_channel_type, adgroup_id, adgroup_type,
+    'GENDER'        AS demographic_type,
+    gender          AS demographic_value,
+    device,
+    impressions, clicks, interactions, engagements, video_views,
+    conversions, view_through_conversions, all_conversions,
+    all_conversions_value, spend,
+    active_view_impressions, active_view_measurable_impressions
+  FROM ${ref("stg_gads_gender_daily")}
+
+  UNION ALL
+
+  SELECT
+    date, account_id, account_currency, account_time_zone,
+    campaign_id, advertising_channel_type, adgroup_id, adgroup_type,
+    'AGE_RANGE'     AS demographic_type,
+    age_range       AS demographic_value,
+    device,
+    impressions, clicks, interactions, engagements, video_views,
+    conversions, view_through_conversions, all_conversions,
+    all_conversions_value, spend,
+    active_view_impressions, active_view_measurable_impressions
+  FROM ${ref("stg_gads_age_range_daily")}
+
+  UNION ALL
+
+  SELECT
+    date, account_id, account_currency, account_time_zone,
+    campaign_id, advertising_channel_type, adgroup_id, adgroup_type,
+    'PARENTAL_STATUS' AS demographic_type,
+    parental_status   AS demographic_value,
+    device,
+    impressions, clicks, interactions, engagements, video_views,
+    conversions, view_through_conversions, all_conversions,
+    all_conversions_value, spend,
+    active_view_impressions, active_view_measurable_impressions
+  FROM ${ref("stg_gads_parental_status_daily")}
+)
+
+SELECT
+  date,
+  account_id,
+  account_currency,
+  account_time_zone,
+  campaign_id,
+  advertising_channel_type,
+  adgroup_id,
+  adgroup_type,
+  demographic_type,
+  demographic_value,
+  device,
+  SUM(impressions)                        AS impressions,
+  SUM(clicks)                             AS clicks,
+  SUM(interactions)                       AS interactions,
+  SUM(engagements)                        AS engagements,
+  SUM(video_views)                        AS video_views,
+  SUM(conversions)                        AS conversions,
+  SUM(view_through_conversions)           AS view_through_conversions,
+  SUM(all_conversions)                    AS all_conversions,
+  SUM(all_conversions_value)              AS all_conversions_value,
+  SUM(spend)                              AS spend,
+  SUM(active_view_impressions)            AS active_view_impressions,
+  SUM(active_view_measurable_impressions) AS active_view_measurable_impressions
+FROM unificat
+WHERE date IS NOT NULL
+  AND demographic_value IS NOT NULL
+GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11

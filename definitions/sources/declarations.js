@@ -873,6 +873,40 @@ const GOOGLE_ADS_TABLES = [
                        // The closest thing PMax has to keywords, and the
                        // only place they exist -- ad_group_criterion has
                        // been switched off at source since 2026-10-08.
+
+  // PHASE 7 — DEMOGRAPHICS. Declared 2026-12-17. The last thing the Google
+  // Ads mapping asked for and the only one that existed NOWHERE: not in
+  // marts, not in Weld. ad_group_criterion carries the targeting settings
+  // for gender and age, but no metrics, so nobody could say what a
+  // demographic actually delivered.
+  //
+  // Three tables and not one, because GAQL takes a single resource in FROM.
+  // Same 30 columns in all three; only the criterion field and the resource
+  // name differ. Grain: date x ad group x demographic value x device.
+  //
+  // THEY ARE DISJOINT SLICES, like device and unlike every Meta or TikTok
+  // breakdown here. Each of the three sums to the SAME 22.65m in native
+  // currency, so summing one of them is safe and summing two together
+  // double-counts. Reconciled against ad_group_stats on 265,717 shared
+  // pairs: ratio 1.0011.
+  //
+  // NO PERFORMANCE MAX, and nothing had to filter it out: Google does not
+  // report demographics for PMax at all. Measured channel types are SEARCH,
+  // VIDEO, DEMAND_GEN, DISPLAY and SHOPPING.
+  "gender_stats",          // 1,928,276 rows, 93 accounts, 1,944 campaigns,
+                           // 2026-06-30 onwards. Unique on (date,
+                           // ad_group_id, gender_type, device) -- verified,
+                           // 1,928,276 rows and as many keys.
+                           // MALE / FEMALE / UNDETERMINED.
+  "age_range_stats",       // 3,085,670 rows, the biggest of the three
+                           // because it has seven buckets, 18_24 through
+                           // 65_UP plus UNDETERMINED. Same key, verified.
+  "parental_status_stats", // 2,022,527 rows. PARENT / NOT_A_PARENT /
+                           // UNKNOWN. Same key, verified.
+                           //
+                           // The one of the three nobody has asked for yet.
+                           // If it stays unused it is the cheapest thing in
+                           // this project to switch off.
 ];
 
 // ---------------------------------------------------------------------

@@ -1,0 +1,70 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.gads_reporting,
+  name: "v_demographic_daily",
+  tags: ["gads", "reporting"],
+  description: "Google Ads by gender, age range or parental status. ALWAYS FILTER demographic_type FIRST. The three cuts are three views of the SAME delivery, so leaving all three in triples every number on the page. Within one cut the values are disjoint and add up correctly, the way v_device_daily does. Performance Max never appears: Google does not report demographics for it.",
+  columns: {
+    demographic_type: "GENDER, AGE_RANGE or PARENTAL_STATUS. Put this on a filter control, never leave it open.",
+    demographic_value: "MALE / FEMALE / UNDETERMINED, AGE_RANGE_18_24 through AGE_RANGE_65_UP plus AGE_RANGE_UNDETERMINED, or PARENT / NOT_A_PARENT / UNKNOWN.",
+    adgroup_name: "From stg_gads_ad_group, NOT dim_gads_ad_group, for the same reason as campaign_name: the dimension is built from delivery and misses 1,238 of the 5,854 ad groups that report demographics. The staging view misses 6. Measured 2026-12-17.",
+    campaign_name: "From stg_gads_campaign, NOT dim_gads_campaign. The dimension is built from delivery and holds only 1,445 of the 1,944 campaigns that report demographics -- 499 would come back with no name. Measured 2026-12-17; stg_gads_campaign misses 5.",
+    spend: "Account currency. Read account_currency before adding two accounts together.",
+    non_viewable_impressions: "active_view_measurable_impressions minus active_view_impressions, the way the Google Ads UI derives it. Negative values are clamped to zero -- the two counters come from different measurement paths and can cross on small numbers.",
+    video_view_rate: "video_views over impressions. A PROXY: Google gives no video-start count here, so this is not the industry VTR and is not comparable with Teads."
+  }
+}
+
+SELECT
+  f.date,
+  DATE_TRUNC(f.date, WEEK(MONDAY))   AS week,
+  DATE_TRUNC(f.date, MONTH)          AS month,
+  DATE_TRUNC(f.date, QUARTER)        AS quarter,
+  EXTRACT(YEAR FROM f.date)          AS year,
+
+  f.account_id,
+  a.account_name,
+  f.account_currency,
+  f.account_time_zone,
+  a.is_test_account,
+  f.campaign_id,
+  c.campaign_name,
+  f.advertising_channel_type,
+  f.adgroup_id,
+  g.adgroup_name,
+  f.adgroup_type,
+
+  f.demographic_type,
+  f.demographic_value,
+  f.device,
+
+  f.impressions,
+  f.clicks,
+  f.interactions,
+  f.engagements,
+  f.video_views,
+  f.conversions,
+  f.view_through_conversions,
+  f.all_conversions,
+  f.all_conversions_value,
+  f.spend,
+  f.active_view_impressions,
+  f.active_view_measurable_impressions,
+
+  -- The UI derives this rather than reading it; so do we.
+  GREATEST(f.active_view_measurable_impressions - f.active_view_impressions, 0)
+    AS non_viewable_impressions,
+
+  ${metrics.cpm("f.spend", "f.impressions")}            AS cpm,
+  ${metrics.ctr("f.clicks", "f.impressions")}           AS ctr,
+  ${metrics.cpc("f.spend", "f.clicks")}                 AS cpc,
+  ${metrics.cpa("f.spend", "f.conversions")}            AS cpa,
+  ${metrics.interactionRate("f.interactions", "f.impressions")} AS interaction_rate,
+  ${metrics.engagementRate("f.engagements", "f.impressions")}   AS engagement_rate,
+  ${metrics.viewRate("f.video_views", "f.impressions")} AS video_view_rate,
+  SAFE_DIVIDE(f.spend, f.video_views)                   AS cpv,
+  SAFE_DIVIDE(f.conversions, f.interactions)            AS conversion_rate
+FROM ${ref("fct_gads_demographic_daily")} f
+LEFT JOIN ${ref("stg_gads_campaign")} c  ON c.campaign_id = f.campaign_id
+LEFT JOIN ${ref("stg_gads_account")} a   ON a.account_id  = f.account_id
+LEFT JOIN ${ref("stg_gads_ad_group")} g  ON g.adgroup_id  = f.adgroup_id

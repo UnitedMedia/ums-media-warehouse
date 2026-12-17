@@ -1,0 +1,50 @@
+config {
+  type: "table",
+  schema: constants.SCHEMAS.gads_marts,
+  name: "fct_gads_ad_group_device_daily",
+  tags: ["gads", "marts"],
+  description: "Google Ads ad group x day x device x network — the source grain of ad_group_stats, kept intact. fct_gads_ad_group_daily is the same data with device and network summed away; this table exists because that aggregation lost a cut the source already had. INCOMPLETE BY CONSTRUCTION, like its parent: Performance Max reports at campaign level only, so ~20% of spend has no row here. Never total Google Ads money from this table.",
+  bigquery: {
+    partitionBy: "date",
+    clusterBy: ["account_id", "campaign_id", "adgroup_id", "device"]
+  },
+  assertions: {
+    uniqueKey: ["date", "adgroup_id", "device", "ad_network_type"],
+    nonNull: ["date", "adgroup_id"]
+  },
+  columns: {
+    device: "MOBILE, DESKTOP, TABLET, CONNECTED_TV or OTHER. Five values measured in the source.",
+    ad_network_type: "Eight values measured. Disjoint from device, so summing both away reproduces fct_gads_ad_group_daily exactly."
+  }
+}
+
+-- Device and network are DISJOINT slices here, the same way they are in
+-- fct_gads_campaign_device_daily and unlike every Meta or TikTok breakdown
+-- in this project: a row belongs to exactly one device and one network, so
+-- summing this table reproduces fct_gads_ad_group_daily to the cent rather
+-- than multiplying its spend. Verified 2026-12-17 on the source: 788,539
+-- rows, 788,539 distinct (date, ad_group_id, device, ad_network_type).
+--
+-- NO video_views COLUMN. ad_group_stats does not carry it -- the metric
+-- exists only at campaign level, in fct_gads_campaign_device_daily. A
+-- column that is not here cannot be summed by mistake.
+
+SELECT
+  date,
+  account_id,
+  campaign_id,
+  adgroup_id,
+  device,
+  ad_network_type,
+  SUM(impressions)                        AS impressions,
+  SUM(clicks)                             AS clicks,
+  SUM(interactions)                       AS interactions,
+  SUM(conversions)                        AS conversions,
+  SUM(conversions_value)                  AS conversions_value,
+  SUM(view_through_conversions)           AS view_through_conversions,
+  SUM(spend)                              AS spend,
+  SUM(active_view_impressions)            AS active_view_impressions,
+  SUM(active_view_measurable_impressions) AS active_view_measurable_impressions
+FROM ${ref("stg_gads_ad_group_daily")}
+WHERE date IS NOT NULL
+GROUP BY 1, 2, 3, 4, 5, 6
