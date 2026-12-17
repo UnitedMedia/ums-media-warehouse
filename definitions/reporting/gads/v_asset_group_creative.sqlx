@@ -1,0 +1,55 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.gads_reporting,
+  name: "v_asset_group_creative",
+  tags: ["gads", "reporting"],
+  description: "What every Performance Max asset group actually says — one row per headline, description, image or video, with its campaign and asset group. Includes asset groups that have never served, which is the point.",
+  columns: {
+    has_delivery: "FALSE on 6,226 of 7,363 asset groups. Filter on it to see only what has run, or leave it to find what was built and never launched.",
+    creative_text: "NULL on image and video rows. Read image_url or youtube_video_title there instead.",
+    campaign_name: "Joined from the campaign ENTITY, not from dim_gads_campaign. That table starts from delivery, and only 209 of the 1,445 campaigns with asset groups have ever delivered — using it here would blank the name on 1,236 of them."
+  }
+}
+
+-- NO DATE AND NO METRICS: a snapshot of what exists now. Join to
+-- v_asset_group_daily on asset_group_id when delivery is wanted beside
+-- the words.
+
+SELECT
+  e.account_id,
+  a.account_name,
+  a.currency_code                  AS currency,
+  a.is_test_account,
+  e.campaign_id,
+  c.campaign_name,
+  c.advertising_channel_type,
+  c.campaign_status,
+  c.flight_start_date,
+  c.flight_end_date,
+  e.asset_group_id,
+  g.asset_group_name,
+  g.asset_group_status,
+  g.asset_group_primary_status,
+  g.ad_strength,
+  g.has_delivery,
+  g.lifetime_impressions,
+  g.lifetime_spend,
+
+  e.element_kind,
+  e.field_type,
+  e.asset_link_status,
+  e.creative_text,
+  e.asset_name,
+  e.asset_type,
+  e.image_url,
+  e.image_width_px,
+  e.image_height_px,
+  e.youtube_video_id,
+  e.youtube_video_title,
+  e.asset_final_urls,
+  e.asset_resource_name,
+  e.is_unresolved_asset
+FROM ${ref("dim_gads_asset_group_creative")} e
+LEFT JOIN ${ref("dim_gads_asset_group")} g ON g.asset_group_id = e.asset_group_id
+LEFT JOIN ${ref("stg_gads_campaign")} c    ON c.campaign_id    = e.campaign_id
+LEFT JOIN ${ref("stg_gads_account")} a     ON a.account_id     = e.account_id

@@ -1,0 +1,30 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.gads_staging,
+  name: "stg_gads_asset_group",
+  tags: ["gads", "staging"],
+  description: "Performance Max asset groups. One row per asset group, no date, no metrics. An asset group is to a PMax campaign what an ad group plus its ads are to a search campaign — the creative and the targeting signal, bundled.",
+  columns: {
+    asset_group_id: "Unique on its own: 7,363 rows, 7,363 ids, verified 2026-12-17. Unlike ad_id, which needs its ad group to be a key.",
+    ad_strength: "EXCELLENT / GOOD / AVERAGE / POOR. Google's verdict on the asset group as a whole, the only quality signal PMax exposes.",
+    asset_group_primary_status: "Why it is or is not serving. 6,226 of the 7,363 asset groups here have never delivered an impression, so this is usually the only explanation available.",
+    path_1: "Display-URL path, same idea as a search ad's. The UI calls them Path 1 and Path 2."
+  }
+}
+
+SELECT
+  CAST(asset_group_id AS STRING)      AS asset_group_id,
+  asset_group_resource_name,
+  CAST(campaign_id   AS STRING)       AS campaign_id,
+  CAST(customer_id   AS STRING)       AS account_id,
+  asset_group_name,
+  asset_group_status,
+  asset_group_primary_status,
+  asset_group_primary_status_reasons,
+  asset_group_ad_strength             AS ad_strength,
+  asset_group_final_urls              AS final_urls,
+  asset_group_final_mobile_urls       AS final_mobile_urls,
+  asset_group_path_1                  AS path_1,
+  asset_group_path_2                  AS path_2
+FROM ${ref({ schema: constants.DATASETS.gads, name: "asset_group" })}
+WHERE _weld_deleted_at IS NULL

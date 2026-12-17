@@ -1,0 +1,63 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.gads_reporting,
+  name: "v_asset_group_daily",
+  tags: ["gads", "reporting"],
+  description: "Performance Max by asset group and day. The ONLY view in this project that breaks PMax below campaign level — v_ad_daily and v_ad_group_daily cannot see it at all, because PMax has neither ads nor ad groups.",
+  columns: {
+    spend: "PMax money that an asset group claims. A SUBSET of the campaign figure, not a duplicate — for complete Google Ads spend use v_daily.",
+    ad_strength: "Google's verdict on the asset group. Read it beside headlines_count: a POOR rating with three headlines explains itself.",
+    search_themes: "Everything the asset group was told to look for, in one cell."
+  }
+}
+
+SELECT
+  f.date,
+  DATE_TRUNC(f.date, WEEK(MONDAY)) AS week,
+  DATE_TRUNC(f.date, MONTH)        AS month,
+
+  f.account_id,
+  a.account_name,
+  a.currency_code                  AS currency,
+  a.is_test_account,
+  f.campaign_id,
+  c.campaign_name,
+  c.advertising_channel_type,
+  c.campaign_status,
+  f.asset_group_id,
+  g.asset_group_name,
+  g.asset_group_status,
+  g.asset_group_primary_status,
+  g.ad_strength,
+  g.path_1,
+  g.path_2,
+  g.headlines_count,
+  g.descriptions_count,
+  g.marketing_images_count,
+  g.youtube_videos_count,
+  g.search_themes_count,
+  g.search_themes,
+
+  f.impressions,
+  f.clicks,
+  f.interactions,
+  f.engagements,
+  f.conversions,
+  f.conversions_value,
+  f.all_conversions,
+  f.all_conversions_value,
+  f.view_through_conversions,
+  f.cross_device_conversions,
+  f.spend,
+
+  ${metrics.cpm("f.spend", "f.impressions")}            AS cpm,
+  ${metrics.ctr("f.clicks", "f.impressions")}           AS ctr,
+  ${metrics.cpc("f.spend", "f.clicks")}                 AS cpc,
+  ${metrics.interactionRate("f.interactions", "f.impressions")} AS interaction_rate,
+  SAFE_DIVIDE(f.engagements, NULLIF(f.impressions, 0))  AS engagement_rate,
+  ${metrics.cpa("f.spend", "f.conversions")}            AS cpa,
+  ${metrics.roas("f.conversions_value", "f.spend")}     AS roas
+FROM ${ref("fct_gads_asset_group_daily")} f
+LEFT JOIN ${ref("dim_gads_asset_group")} g ON g.asset_group_id = f.asset_group_id
+LEFT JOIN ${ref("stg_gads_campaign")} c    ON c.campaign_id    = f.campaign_id
+LEFT JOIN ${ref("stg_gads_account")} a     ON a.account_id     = f.account_id

@@ -1,0 +1,25 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.gads_staging,
+  name: "stg_gads_asset_group_signal",
+  tags: ["gads", "staging"],
+  description: "What a Performance Max asset group is told to look for: search themes and audience signals. One row per signal.",
+  columns: {
+    search_theme: "A phrase the advertiser typed to steer the campaign. 41,130 rows over 5,695 distinct phrases. THE CLOSEST THING PMAX HAS TO A KEYWORD, and now the only keyword-shaped text in the whole Google feed — ad_group_criterion was switched off at source on 2026-10-08 and dim_gads_keyword went with it.",
+    audience_resource_name: "customers/{account}/audiences/{id}. 7,189 rows. The audience NAME is not here: that needs the `audience` resource, which is not synced.",
+    signal_approval_status: "A search theme can be rejected on policy. Worth reading before concluding a theme did nothing."
+  }
+}
+
+SELECT
+  CAST(asset_group_id AS STRING)            AS asset_group_id,
+  CAST(campaign_id    AS STRING)            AS campaign_id,
+  CAST(customer_id    AS STRING)            AS account_id,
+  asset_group_signal_resource_name          AS signal_resource_name,
+  asset_group_signal_search_theme_text      AS search_theme,
+  asset_group_signal_audience_audience      AS audience_resource_name,
+  asset_group_signal_approval_status        AS signal_approval_status,
+  IF(asset_group_signal_search_theme_text IS NOT NULL,
+     'SEARCH_THEME', 'AUDIENCE')            AS signal_type
+FROM ${ref({ schema: constants.DATASETS.gads, name: "asset_group_signal" })}
+WHERE _weld_deleted_at IS NULL

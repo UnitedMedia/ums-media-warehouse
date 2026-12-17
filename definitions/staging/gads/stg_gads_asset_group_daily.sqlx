@@ -1,0 +1,36 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.gads_staging,
+  name: "stg_gads_asset_group_daily",
+  tags: ["gads", "staging"],
+  description: "Performance Max delivery by asset group and day — the first time in this project that PMax is anything other than one undivided campaign number.",
+  columns: {
+    spend: "A SUBSET of the campaign's spend, not a duplicate of it. PMax money that no asset group claims exists, so never total Google Ads spend from here — campaign_stats is where the complete figure lives.",
+    engagements: "Present at asset group level and absent from ad_stats, which is why the ad-level models have no engagement column.",
+    cross_device_conversions: "Also absent from every other Google stats table in this feed."
+  }
+}
+
+-- RECONCILED AGAINST GOOGLE'S OWN UI EXPORT, November 2026, 116
+-- campaigns: 1,107,184.08 on both sides, ratio 1.0000, not one campaign
+-- differing by a cent. The three campaigns in that export and missing
+-- here are all ARIA Verdi, the account the Weld connector does not carry.
+
+SELECT
+  DATE(date)                          AS date,
+  CAST(asset_group_id AS STRING)      AS asset_group_id,
+  CAST(campaign_id    AS STRING)      AS campaign_id,
+  CAST(customer_id    AS STRING)      AS account_id,
+  impressions,
+  clicks,
+  interactions,
+  engagements,
+  conversions,
+  conversions_value,
+  all_conversions,
+  all_conversions_value,
+  view_through_conversions,
+  cross_device_conversions,
+  ${metrics.micros("cost_micros")}    AS spend
+FROM ${ref({ schema: constants.DATASETS.gads, name: "asset_group_stats" })}
+WHERE _weld_deleted_at IS NULL

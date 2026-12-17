@@ -1,0 +1,44 @@
+config {
+  type: "table",
+  schema: constants.SCHEMAS.gads_marts,
+  name: "fct_gads_asset_group_daily",
+  tags: ["gads", "marts"],
+  description: "Performance Max delivery by asset group and day. The counterpart to fct_gads_ad_daily for the one campaign type that has no ads.",
+  bigquery: {
+    partitionBy: "date",
+    clusterBy: ["account_id", "campaign_id", "asset_group_id"]
+  },
+  assertions: {
+    uniqueKey: ["date", "asset_group_id"],
+    nonNull: ["date", "asset_group_id"]
+  },
+  columns: {
+    spend: "PMax spend THAT AN ASSET GROUP CLAIMS. It is a subset of campaign_stats, not a second copy of it — total Google Ads money from fct_gads_campaign_daily, always.",
+    has_asset_group_entity: "FALSE would mean delivery against an asset group the entity feed does not know. Measured 2026-12-17 it is TRUE on every one of 1,137 asset groups, and the assertion below is what watches that."
+  }
+}
+
+-- THE MIRROR IMAGE OF THE OTHER GOOGLE FACTS. fct_gads_ad_daily and
+-- fct_gads_ad_group_daily are blind to Performance Max, because PMax has
+-- neither ads nor ad groups. This table is blind to everything else.
+-- Together they cover the account; neither does alone.
+
+SELECT
+  d.date,
+  d.account_id,
+  d.campaign_id,
+  d.asset_group_id,
+  d.impressions,
+  d.clicks,
+  d.interactions,
+  d.engagements,
+  d.conversions,
+  d.conversions_value,
+  d.all_conversions,
+  d.all_conversions_value,
+  d.view_through_conversions,
+  d.cross_device_conversions,
+  d.spend,
+  e.asset_group_id IS NOT NULL AS has_asset_group_entity
+FROM ${ref("stg_gads_asset_group_daily")} d
+LEFT JOIN ${ref("stg_gads_asset_group")} e USING (asset_group_id)

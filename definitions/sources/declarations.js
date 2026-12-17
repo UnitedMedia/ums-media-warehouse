@@ -820,6 +820,59 @@ const GOOGLE_ADS_TABLES = [
                      // carousel is the clearest case -- an ad names six
                      // card assets and nothing else, so without this
                      // table a Demand Gen carousel has no text at all.
+
+  // PHASE 6 — PERFORMANCE MAX. Declared 2026-12-17. Until now the only
+  // true statement about PMax in this repo was the one on campaign_stats:
+  // "Performance Max exists at this level and nowhere below it." These
+  // four tables are the level below it.
+  //
+  // An asset group is to a PMax campaign what an ad group plus its ads
+  // are to a search campaign: the targeting signal and the creative,
+  // bundled. A PMax campaign with four asset groups was one undivided
+  // number here before.
+  "asset_group",       // 7,363 asset groups x 71 accounts x 1,445
+                       // campaigns. ENTITY -- no date, no metrics.
+                       //
+                       // 1,137 of those 7,363 have ever delivered.
+                       // THE OTHER 6,226 ARE INVISIBLE in any
+                       // metrics-bearing query, which is the same reason
+                       // ad_creative exists. An asset group built,
+                       // never launched, is exactly what somebody asks
+                       // about.
+  "asset_group_stats", // 60,146 rows, asset group x day, 2026-06-30
+                       // onwards. Keyed on (asset_group_id, date):
+                       // verified 2026-12-17, 60,146 rows, 60,146 keys.
+                       //
+                       // RECONCILED AGAINST GOOGLE'S OWN UI EXPORT for
+                       // November across 116 campaigns: 1,107,184.08 on
+                       // both sides, ratio 1.0000, not one campaign
+                       // differing. The three campaigns in the export
+                       // and not here are all ARIA Verdi, the account
+                       // missing from the Weld connector -- the same one
+                       // that has no currency in dim_fx_rate and 196
+                       // campaign rows with no channel type.
+                       //
+                       // Its spend is a SUBSET of campaign_stats, not a
+                       // duplicate: PMax spend that no asset group
+                       // claims exists. Never total money from here.
+  "asset_group_asset", // 262,142 links, asset group x asset x field
+                       // type. Resource names only -- the words come
+                       // from `asset`, the SAME table the Demand Gen
+                       // carousel already joins to. 262,079 of 262,142
+                       // resolve, 99.98%.
+                       //
+                       // field_type is what splits one column into the
+                       // seven the UI shows: HEADLINE 78,068,
+                       // DESCRIPTION 34,394, LONG_HEADLINE 29,221,
+                       // SQUARE_MARKETING_IMAGE 21,295, MARKETING_IMAGE
+                       // 19,726, PORTRAIT_MARKETING_IMAGE 9,223,
+                       // BUSINESS_NAME 5,074. Plus 35,910 YouTube
+                       // videos nobody asked for.
+  "asset_group_signal",// 48,319 signals: 41,130 search themes over 5,695
+                       // distinct phrases, and 7,189 audience signals.
+                       // The closest thing PMax has to keywords, and the
+                       // only place they exist -- ad_group_criterion has
+                       // been switched off at source since 2026-10-08.
 ];
 
 // ---------------------------------------------------------------------

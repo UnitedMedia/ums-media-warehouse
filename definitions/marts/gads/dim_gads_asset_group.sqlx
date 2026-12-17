@@ -1,0 +1,100 @@
+config {
+  type: "table",
+  schema: constants.SCHEMAS.gads_marts,
+  name: "dim_gads_asset_group",
+  tags: ["gads", "marts"],
+  description: "One row per Performance Max asset group: what it is called, how strong Google thinks it is, how many headlines and images it holds, what it was told to look for, and whether it has ever served a single impression.",
+  bigquery: {
+    clusterBy: ["account_id", "campaign_id", "asset_group_id"]
+  },
+  assertions: {
+    uniqueKey: ["asset_group_id"],
+    nonNull: ["asset_group_id", "campaign_id"]
+  },
+  columns: {
+    has_delivery: "FALSE on 6,226 of 7,363 asset groups, measured 2026-12-17. They were built and never served. No report driven by metrics can show them, which is the reason this table is built from the entity feed and not from the fact.",
+    search_themes: "Every search theme on the asset group, comma-separated, the way the Google Ads UI shows them in one cell.",
+    headlines_count: "How many HEADLINE assets are attached. An asset group starved of headlines is the commonest reason ad_strength reads POOR.",
+    ad_strength: "EXCELLENT / GOOD / AVERAGE / POOR, Google's own verdict."
+  }
+}
+
+-- Counting assets by field_type here rather than in reporting is
+-- deliberate: "how many headlines does this asset group have" is the
+-- first question anyone asks of a weak ad strength, and it should not
+-- require a join to 262,142 rows to answer.
+
+WITH numarate AS (
+  SELECT
+    asset_group_id,
+    COUNT(*)                                                      AS assets_total,
+    COUNTIF(field_type = 'HEADLINE')                              AS headlines_count,
+    COUNTIF(field_type = 'LONG_HEADLINE')                         AS long_headlines_count,
+    COUNTIF(field_type = 'DESCRIPTION')                           AS descriptions_count,
+    COUNTIF(field_type = 'MARKETING_IMAGE')                       AS marketing_images_count,
+    COUNTIF(field_type = 'SQUARE_MARKETING_IMAGE')                AS square_images_count,
+    COUNTIF(field_type = 'PORTRAIT_MARKETING_IMAGE')              AS portrait_images_count,
+    COUNTIF(field_type = 'YOUTUBE_VIDEO')                         AS youtube_videos_count,
+    COUNTIF(field_type IN ('LOGO', 'LANDSCAPE_LOGO'))             AS logos_count
+  FROM ${ref("stg_gads_asset_group_asset")}
+  GROUP BY asset_group_id
+),
+
+semnale AS (
+  SELECT
+    asset_group_id,
+    COUNTIF(signal_type = 'SEARCH_THEME')                         AS search_themes_count,
+    COUNTIF(signal_type = 'AUDIENCE')                             AS audience_signals_count,
+    STRING_AGG(search_theme, ', ' ORDER BY search_theme)          AS search_themes
+  FROM ${ref("stg_gads_asset_group_signal")}
+  GROUP BY asset_group_id
+),
+
+livrare AS (
+  SELECT
+    asset_group_id,
+    SUM(impressions)  AS lifetime_impressions,
+    SUM(spend)        AS lifetime_spend,
+    MIN(date)         AS first_delivery_date,
+    MAX(date)         AS last_delivery_date
+  FROM ${ref("stg_gads_asset_group_daily")}
+  GROUP BY asset_group_id
+)
+
+SELECT
+  g.asset_group_id,
+  g.campaign_id,
+  g.account_id,
+  g.asset_group_name,
+  g.asset_group_status,
+  g.asset_group_primary_status,
+  g.asset_group_primary_status_reasons,
+  g.ad_strength,
+  g.final_urls,
+  g.final_mobile_urls,
+  g.path_1,
+  g.path_2,
+
+  IFNULL(n.assets_total, 0)            AS assets_total,
+  IFNULL(n.headlines_count, 0)         AS headlines_count,
+  IFNULL(n.long_headlines_count, 0)    AS long_headlines_count,
+  IFNULL(n.descriptions_count, 0)      AS descriptions_count,
+  IFNULL(n.marketing_images_count, 0)  AS marketing_images_count,
+  IFNULL(n.square_images_count, 0)     AS square_images_count,
+  IFNULL(n.portrait_images_count, 0)   AS portrait_images_count,
+  IFNULL(n.youtube_videos_count, 0)    AS youtube_videos_count,
+  IFNULL(n.logos_count, 0)             AS logos_count,
+
+  IFNULL(s.search_themes_count, 0)     AS search_themes_count,
+  IFNULL(s.audience_signals_count, 0)  AS audience_signals_count,
+  s.search_themes,
+
+  l.asset_group_id IS NOT NULL         AS has_delivery,
+  IFNULL(l.lifetime_impressions, 0)    AS lifetime_impressions,
+  IFNULL(l.lifetime_spend, 0)          AS lifetime_spend,
+  l.first_delivery_date,
+  l.last_delivery_date
+FROM ${ref("stg_gads_asset_group")} g
+LEFT JOIN numarate n   ON n.asset_group_id = g.asset_group_id
+LEFT JOIN semnale  s   ON s.asset_group_id = g.asset_group_id
+LEFT JOIN livrare  l   ON l.asset_group_id = g.asset_group_id

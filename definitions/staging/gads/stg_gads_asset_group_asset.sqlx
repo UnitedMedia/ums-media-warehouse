@@ -1,0 +1,23 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.gads_staging,
+  name: "stg_gads_asset_group_asset",
+  tags: ["gads", "staging"],
+  description: "The link between a Performance Max asset group and every asset in it. Resource names only — the words and image URLs come from stg_gads_asset, the same table the Demand Gen carousel already joins to.",
+  columns: {
+    asset_resource_name: "Join to stg_gads_asset on this. Measured 2026-12-17: 262,079 of 262,142 links resolve, 99.98%.",
+    field_type: "What the asset is FOR, and the one column that splits into the seven the Google Ads UI shows side by side. HEADLINE 78,068 / DESCRIPTION 34,394 / LONG_HEADLINE 29,221 / SQUARE_MARKETING_IMAGE 21,295 / MARKETING_IMAGE 19,726 / PORTRAIT_MARKETING_IMAGE 9,223 / BUSINESS_NAME 5,074, plus YOUTUBE_VIDEO 35,910 and eight more nobody asked for.",
+    asset_link_status: "ENABLED / PAUSED / REMOVED for this asset IN THIS asset group. The same asset can be live in one group and paused in another, which is why the status sits on the link and not on the asset."
+  }
+}
+
+SELECT
+  CAST(asset_group_id AS STRING)      AS asset_group_id,
+  CAST(campaign_id    AS STRING)      AS campaign_id,
+  CAST(customer_id    AS STRING)      AS account_id,
+  asset_group_asset_asset             AS asset_resource_name,
+  asset_group_asset_field_type        AS field_type,
+  asset_group_asset_status            AS asset_link_status,
+  asset_group_asset_resource_name     AS link_resource_name
+FROM ${ref({ schema: constants.DATASETS.gads, name: "asset_group_asset" })}
+WHERE _weld_deleted_at IS NULL

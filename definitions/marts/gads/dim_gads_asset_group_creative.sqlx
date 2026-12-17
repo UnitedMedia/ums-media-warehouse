@@ -1,0 +1,61 @@
+config {
+  type: "table",
+  schema: constants.SCHEMAS.gads_marts,
+  name: "dim_gads_asset_group_creative",
+  tags: ["gads", "marts"],
+  description: "Every headline, description, image and video inside a Performance Max asset group, one row per asset, with the words already resolved. The PMax twin of dim_gads_ad_creative.",
+  bigquery: {
+    clusterBy: ["account_id", "campaign_id", "asset_group_id"]
+  },
+  assertions: {
+    uniqueKey: ["asset_group_id", "asset_resource_name", "field_type"],
+    nonNull: ["asset_group_id", "asset_resource_name", "field_type"]
+  },
+  columns: {
+    creative_text: "The words. NULL on an image or video row, which have none — for those read image_url or youtube_video_title instead.",
+    field_type: "What the asset is for inside this asset group. The same asset can appear twice under two field types, which is why the key is the triple.",
+    asset_link_status: "ENABLED / PAUSED / REMOVED for this asset IN THIS group. An asset paused here can be live in another."
+  }
+}
+
+-- EVERY ROW IS A JOIN AWAY FROM ITS OWN TEXT. The API gives an asset
+-- group nothing but a list of resource names; the words live in the
+-- account-wide asset library, which this project already had for the
+-- Demand Gen carousel. Measured 2026-12-17: 262,079 of 262,142 links
+-- resolve, 99.98%. The 63 that do not are assets deleted between the two
+-- syncs, and they are LEFT JOINed rather than dropped — a headline that
+-- really was in the asset group should not vanish because the library
+-- moved on.
+
+SELECT
+  l.asset_group_id,
+  l.campaign_id,
+  l.account_id,
+  l.asset_resource_name,
+  l.field_type,
+  l.asset_link_status,
+
+  a.asset_type,
+  COALESCE(a.asset_text, a.carousel_card_headline, a.call_to_action) AS creative_text,
+  a.asset_name,
+  a.image_url,
+  a.image_width_px,
+  a.image_height_px,
+  a.youtube_video_id,
+  a.youtube_video_title,
+  a.asset_final_urls,
+
+  -- The seven buckets the Google Ads UI shows as separate columns,
+  -- folded into one so a report does not need seven CASE branches.
+  CASE
+    WHEN l.field_type IN ('HEADLINE', 'LONG_HEADLINE', 'DESCRIPTION',
+                          'BUSINESS_NAME', 'CALL_TO_ACTION')       THEN 'TEXT'
+    WHEN l.field_type LIKE '%IMAGE%' OR l.field_type IN ('LOGO', 'LANDSCAPE_LOGO')
+                                                                   THEN 'IMAGE'
+    WHEN l.field_type = 'YOUTUBE_VIDEO'                            THEN 'VIDEO'
+    ELSE 'OTHER'
+  END                                        AS element_kind,
+  a.asset_resource_name IS NULL              AS is_unresolved_asset
+FROM ${ref("stg_gads_asset_group_asset")} l
+LEFT JOIN ${ref("stg_gads_asset")} a
+  ON a.asset_resource_name = l.asset_resource_name
