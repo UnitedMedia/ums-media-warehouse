@@ -8,7 +8,7 @@ config {
     ad_id: "Unique only together with adgroup_id. The same ad copied into several ad groups keeps its id.",
     ad_strength: "Google's own rating of the creative — EXCELLENT, GOOD, AVERAGE, POOR. Available even though the headlines and descriptions behind it are not synced.",
     is_not_serving: "TRUE where the ad is DISAPPROVED or not ENABLED. The first thing to check on an ad with no delivery.",
-    final_urls: "Landing page. The only creative field the feed gives — no headlines, descriptions, images or cards exist anywhere in google_ads."
+    final_urls: "Landing page. Landing page. For the headlines, descriptions, images and cards themselves, see v_ad_creative."
   }
 }
 

@@ -3,7 +3,7 @@ config {
   schema: constants.SCHEMAS.gads_marts,
   name: "dim_gads_ad",
   tags: ["gads", "marts"],
-  description: "One row per Google Ads ad, keyed on adgroup_id + ad_id. Carries type, status, URLs, ad strength and policy approval — everything the feed gives about an ad except its creative text, which Weld does not sync at all.",
+  description: "One row per Google Ads ad, keyed on adgroup_id + ad_id. Carries type, status, URLs, ad strength and policy approval — everything about an ad except its creative text, which is in dim_gads_ad_creative — join on adgroup_id + ad_id.",
   bigquery: {
     clusterBy: ["account_id", "campaign_id", "adgroup_id", "ad_id"]
   },

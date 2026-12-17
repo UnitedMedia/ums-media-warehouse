@@ -666,8 +666,8 @@ const GOOGLE_ADS_TABLES = [
 
   // PHASE 2b
   "ad",              // ad type, status, URLs, ad_strength and policy
-                     // approval. NO creative text — Weld syncs 23 columns
-                     // and none of them is a headline or description.
+                     // approval. NO creative text: that is `ad_creative`
+                     // and `asset`, declared in PHASE 5 below.
   // ad_group_criterion IS DELIBERATELY NOT DECLARED, since 2026-11-20.
   // It held keyword text, match type and the full Quality Score, and it
   // was the only source of any of them -- keyword_stats carries the
@@ -771,6 +771,55 @@ const GOOGLE_ADS_TABLES = [
   //
   // Declare it if a market is ever bought at province level. Until then a
   // model for 0.16% of spend is a report nobody opens.
+
+  // PHASE 5 — CREATIVE TEXT. Declared 2026-12-17, from two Weld custom
+  // reports built that week. This is the gap `ad` has carried since
+  // PHASE 2b: the warehouse knew an ad's type, status and policy verdict
+  // and not one word of what it said.
+  //
+  // WHY TWO TABLES AND NOT ONE. The Google Ads API will not return the
+  // creative and the asset library in a single query -- `asset` is not an
+  // attributed resource of ad_group_ad, so an ad can only name its assets
+  // by resource name and the text lives one hop away. Measured
+  // 2026-12-17 on the reference columns: 2,478 of 2,482 resolve, 99.84%.
+  "ad_creative",     // 278,718 ads x 135 accounts, one row per ad, no
+                     // date column -- an ENTITY snapshot like `asset`,
+                     // refreshed whole on every sync.
+                     //
+                     // IT CARRIES ADS THAT NEVER SERVED, which is the
+                     // entire point and the reason it has no metrics in
+                     // it. A GAQL query with any metrics.* field drops
+                     // every entity with no impressions: the sibling
+                     // report `ad_report` holds 6,654 ads for the same
+                     // accounts, 42 times fewer. 141 ENABLED campaigns
+                     // have started and never served an impression, and
+                     // they are invisible in any metrics-bearing feed.
+                     //
+                     // ad_report IS DELIBERATELY NOT DECLARED. Its
+                     // metrics duplicate ad_stats exactly -- reconciled
+                     // 15 Nov-15 Dec across all 76 delivering accounts,
+                     // impressions 338,990,686 vs 338,991,214, ratio
+                     // 1.0000 on impressions, clicks and cost -- and its
+                     // history is shorter (32 days for 75 of 76 accounts
+                     // against ad_stats' full span). Declaring it would
+                     // put a second source of truth for Google Ads spend
+                     // in the graph for no gain. It stays in BigQuery as
+                     // a cross-check, read by hand.
+                     //
+                     // CALL_AD (1,178) and APP_AD (876) have text fields
+                     // of their own that this report does not request.
+                     // 0.7% of ads, and adding them means editing the
+                     // report in Weld, not this repo.
+  "asset",           // 464,302 assets x 134 accounts, keyed on
+                     // asset_resource_name, which is unique: verified
+                     // 2026-12-17, 464,302 rows for 464,302 names.
+                     //
+                     // Holds the text that is NOT inline on the ad:
+                     // 147,695 TEXT assets, 5,314 carousel-card headlines,
+                     // 35,339 YouTube titles, 89,405 image URLs. The
+                     // carousel is the clearest case -- an ad names six
+                     // card assets and nothing else, so without this
+                     // table a Demand Gen carousel has no text at all.
 ];
 
 // ---------------------------------------------------------------------

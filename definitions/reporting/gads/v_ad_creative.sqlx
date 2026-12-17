@@ -1,0 +1,58 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.gads_reporting,
+  name: "v_ad_creative",
+  tags: ["gads", "reporting"],
+  description: "What every Google Ads ad actually says, one row per headline, description, image, video or carousel card, with the account, campaign and ad group it belongs to. Includes ads that have never served — this is the view that answers 'the campaign was booked, did it ever run, and what did it say'.",
+  columns: {
+    creative_text: "The words. NULL on an image or media bundle row, which have none.",
+    element_source: "inline — the ad carries the text. asset — it was fetched from the asset library through a resource name.",
+    ad_primary_status: "Why the ad is or is not serving. Often the only explanation available, because an ad with no impressions appears in no metrics feed at all.",
+    advertising_channel_type: "SEARCH / VIDEO / DEMAND_GEN / PERFORMANCE_MAX / DISPLAY / MULTI_CHANNEL / SHOPPING. PERFORMANCE MAX ADS DO NOT APPEAR HERE — PMax creative lives in asset_group, which is not synced."
+  }
+}
+
+-- NO DATE AND NO METRICS. This is a snapshot of what exists right now,
+-- not a daily table: join it to v_ad_daily on adgroup_id + ad_id when
+-- delivery is wanted beside the words.
+
+SELECT
+  e.account_id,
+  c.account_name,
+  c.currency,
+  c.is_test_account,
+  e.campaign_id,
+  c.campaign_name,
+  c.advertising_channel_type,
+  e.adgroup_id,
+  g.adgroup_name,
+  g.adgroup_type,
+  e.ad_id,
+  a.ad_name,
+  e.ad_type,
+  a.ad_format_group,
+  e.ad_status,
+  e.ad_primary_status,
+  a.policy_approval_status,
+  a.is_not_serving,
+
+  e.element_source,
+  e.element_role,
+  e.creative_field,
+  e.position_in_field,
+  e.creative_text,
+  e.asset_performance_label,
+  e.pinned_field,
+  e.text_approval_status,
+
+  e.asset_resource_name,
+  e.asset_type,
+  e.image_url,
+  e.image_width_px,
+  e.image_height_px,
+  e.youtube_video_id
+FROM ${ref("dim_gads_ad_creative")} e
+LEFT JOIN ${ref("dim_gads_ad")} a
+  ON a.adgroup_id = e.adgroup_id AND a.ad_id = e.ad_id
+LEFT JOIN ${ref("dim_gads_ad_group")} g ON g.adgroup_id = e.adgroup_id
+LEFT JOIN ${ref("dim_gads_campaign")} c ON c.campaign_id = e.campaign_id

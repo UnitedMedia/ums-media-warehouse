@@ -1,0 +1,192 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.gads_staging,
+  name: "stg_gads_ad_creative_asset",
+  tags: ["gads", "staging"],
+  description: "The link between an ad and the assets it points at — images, videos, logos, carousel cards — one row per ad x field x position. Resource names only; the asset's own text and URLs are in stg_gads_asset.",
+  columns: {
+    asset_resource_name: "Join to stg_gads_asset on this. Measured 2026-12-17: 2,478 of 2,482 referenced assets resolve, 99.84%. The four that do not are assets deleted between the two syncs.",
+    asset_role: "MARKETING_IMAGE / SQUARE_MARKETING_IMAGE / PORTRAIT_MARKETING_IMAGE / LOGO_IMAGE / SQUARE_LOGO_IMAGE / VIDEO / YOUTUBE_VIDEO / CAROUSEL_CARD / CALL_TO_ACTION / MEDIA_BUNDLE.",
+    position_in_field: "1-based order inside the asset list. For a carousel this is the card order the user actually swipes through."
+  }
+}
+
+-- WHY A SEPARATE MODEL FROM THE TEXT ONE. These 15 columns look like the
+-- text columns -- same JSON array shape -- but every element holds
+-- {"asset": "customers/X/assets/Y"} and no words at all. A Demand Gen
+-- carousel ad is the extreme case: six card references and nothing else,
+-- so joining through here is the ONLY way to read what the ad said.
+--
+-- demand_gen_video_responsive_ad.call_to_actions is in this model and
+-- video_responsive_ad.call_to_actions is in the text one. Same name, two
+-- shapes: the first returns an asset reference and the second returns
+-- {"text": "Sign up"}. Checked 2026-12-17; do not "fix" this by moving
+-- one of them.
+--
+-- display_upload_ad.media_bundle was empty across all 76 accounts on
+-- 2026-12-17. Kept for the same reason as the empty text fields.
+
+WITH baza AS (
+  SELECT
+    CAST(customer_id       AS STRING) AS account_id,
+    CAST(campaign_id       AS STRING) AS campaign_id,
+    CAST(ad_group_id       AS STRING) AS adgroup_id,
+    CAST(ad_group_ad_ad_id AS STRING) AS ad_id,
+    ad_group_ad_ad_type               AS ad_type,
+    ad_group_ad_status                AS ad_status,
+    ad_group_ad_primary_status        AS ad_primary_status,
+    ad_group_ad_ad_demand_gen_carousel_ad_carousel_cards,
+    ad_group_ad_ad_responsive_display_ad_marketing_images,
+    ad_group_ad_ad_responsive_display_ad_square_marketing_images,
+    ad_group_ad_ad_responsive_display_ad_logo_images,
+    ad_group_ad_ad_responsive_display_ad_square_logo_images,
+    ad_group_ad_ad_responsive_display_ad_youtube_videos,
+    ad_group_ad_ad_demand_gen_multi_asset_ad_marketing_images,
+    ad_group_ad_ad_demand_gen_multi_asset_ad_square_marketing_images,
+    ad_group_ad_ad_demand_gen_multi_asset_ad_portrait_marketing_images,
+    ad_group_ad_ad_demand_gen_multi_asset_ad_logo_images,
+    ad_group_ad_ad_demand_gen_video_responsive_ad_videos,
+    ad_group_ad_ad_demand_gen_video_responsive_ad_logo_images,
+    ad_group_ad_ad_demand_gen_video_responsive_ad_call_to_actions,
+    ad_group_ad_ad_video_responsive_ad_videos,
+    ad_group_ad_ad_display_upload_ad_media_bundle
+  FROM ${ref({ schema: constants.DATASETS.gads, name: "ad_creative" })}
+  WHERE _weld_deleted_at IS NULL
+),
+referinte AS (
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'demand_gen_carousel_ad.carousel_cards' AS creative_field,
+    'CAROUSEL_CARD'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_carousel_ad_carousel_cards)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'responsive_display_ad.marketing_images' AS creative_field,
+    'MARKETING_IMAGE'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_responsive_display_ad_marketing_images)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'responsive_display_ad.square_marketing_images' AS creative_field,
+    'SQUARE_MARKETING_IMAGE'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_responsive_display_ad_square_marketing_images)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'responsive_display_ad.logo_images' AS creative_field,
+    'LOGO_IMAGE'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_responsive_display_ad_logo_images)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'responsive_display_ad.square_logo_images' AS creative_field,
+    'SQUARE_LOGO_IMAGE'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_responsive_display_ad_square_logo_images)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'responsive_display_ad.youtube_videos' AS creative_field,
+    'YOUTUBE_VIDEO'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_responsive_display_ad_youtube_videos)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'demand_gen_multi_asset_ad.marketing_images' AS creative_field,
+    'MARKETING_IMAGE'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_multi_asset_ad_marketing_images)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'demand_gen_multi_asset_ad.square_marketing_images' AS creative_field,
+    'SQUARE_MARKETING_IMAGE'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_multi_asset_ad_square_marketing_images)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'demand_gen_multi_asset_ad.portrait_marketing_images' AS creative_field,
+    'PORTRAIT_MARKETING_IMAGE'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_multi_asset_ad_portrait_marketing_images)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'demand_gen_multi_asset_ad.logo_images' AS creative_field,
+    'LOGO_IMAGE'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_multi_asset_ad_logo_images)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'demand_gen_video_responsive_ad.videos' AS creative_field,
+    'VIDEO'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_video_responsive_ad_videos)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'demand_gen_video_responsive_ad.logo_images' AS creative_field,
+    'LOGO_IMAGE'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_video_responsive_ad_logo_images)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'demand_gen_video_responsive_ad.call_to_actions' AS creative_field,
+    'CALL_TO_ACTION'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_video_responsive_ad_call_to_actions)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'video_responsive_ad.videos' AS creative_field,
+    'VIDEO'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_video_responsive_ad_videos)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+  UNION ALL
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+    'display_upload_ad.media_bundle' AS creative_field,
+    'MEDIA_BUNDLE'  AS asset_role,
+    pos + 1    AS position_in_field,
+    JSON_VALUE(el, '$.asset') AS asset_resource_name
+  FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_display_upload_ad_media_bundle)) el WITH OFFSET pos
+  WHERE JSON_VALUE(el, '$.asset') IS NOT NULL
+)
+SELECT * FROM referinte

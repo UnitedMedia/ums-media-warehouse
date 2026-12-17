@@ -1,0 +1,95 @@
+config {
+  type: "table",
+  schema: constants.SCHEMAS.gads_marts,
+  name: "dim_gads_ad_creative",
+  tags: ["gads", "marts"],
+  description: "Every word and every asset a Google Ads ad is made of, one row per element, regardless of campaign type or ad format. Text carried on the ad and text living in the asset library arrive in the same column — the caller never has to know which. Each row carries its campaign and ad group, so it joins straight onto delivery.",
+  bigquery: {
+    clusterBy: ["account_id", "campaign_id", "adgroup_id", "ad_id"]
+  },
+  assertions: {
+    uniqueKey: ["adgroup_id", "ad_id", "element_source", "creative_field", "position_in_field"],
+    nonNull: ["ad_id", "adgroup_id", "element_source", "element_role"]
+  },
+  columns: {
+    element_source: "inline — the ad itself holds the words. asset — the ad holds a reference and the words were fetched from the asset library. Both land in creative_text.",
+    creative_text: "The actual words. For asset rows this is the first of asset_text, carousel card headline, YouTube title, call to action or asset name that is populated — an image asset has none of them and reads NULL, which is correct: an image has no text.",
+    element_role: "HEADLINE / DESCRIPTION / LONG_HEADLINE / CALL_TO_ACTION / BUSINESS_NAME / PATH / PROMO_TEXT for text, and MARKETING_IMAGE / LOGO_IMAGE / VIDEO / YOUTUBE_VIDEO / CAROUSEL_CARD / MEDIA_BUNDLE for assets.",
+    asset_performance_label: "PENDING / LEARNING / LOW / GOOD / BEST. Google's verdict on this single headline. Responsive search and display only.",
+    ad_primary_status: "Why the ad is or is not serving, straight from the API. This table carries ads that never served a single impression, so this is often the only explanation there is."
+  }
+}
+
+-- THE POINT OF THIS TABLE is that it holds ads with NO DELIVERY. Its
+-- source has no metrics in it on purpose: a GAQL query carrying any
+-- metrics.* field silently drops every entity with zero impressions, and
+-- the campaign that was booked and never started is exactly the one
+-- somebody needs to find. Measured 2026-12-17: 278,718 ads here against
+-- 6,654 in the metrics-bearing sibling report.
+--
+-- It is a DIMENSION. There is not a single impression, click or euro in
+-- it. Join it to fct_gads_ad_daily on adgroup_id + ad_id for performance.
+--
+-- ad_id ALONE IS NOT A KEY -- the same ad copied into several ad groups
+-- keeps its id, which is why dim_gads_ad is keyed on the pair and so is
+-- this.
+
+WITH inline AS (
+  SELECT
+    account_id, campaign_id, adgroup_id, ad_id,
+    ad_type, ad_status, ad_primary_status,
+    'inline'                   AS element_source,
+    creative_field,
+    text_role                  AS element_role,
+    position_in_field,
+    creative_text,
+    CAST(NULL AS STRING)       AS asset_resource_name,
+    CAST(NULL AS STRING)       AS asset_type,
+    CAST(NULL AS STRING)       AS image_url,
+    CAST(NULL AS INT64)        AS image_width_px,
+    CAST(NULL AS INT64)        AS image_height_px,
+    CAST(NULL AS STRING)       AS youtube_video_id,
+    asset_performance_label,
+    pinned_field,
+    text_approval_status
+  FROM ${ref("stg_gads_ad_creative_text")}
+),
+
+din_asset AS (
+  SELECT
+    l.account_id, l.campaign_id, l.adgroup_id, l.ad_id,
+    l.ad_type, l.ad_status, l.ad_primary_status,
+    'asset'                    AS element_source,
+    l.creative_field,
+    l.asset_role               AS element_role,
+    l.position_in_field,
+    -- An asset keeps its words in a different column depending on what
+    -- kind of asset it is. Order matters only in that the first hit wins,
+    -- and no asset populates two of these.
+    COALESCE(
+      a.asset_text,
+      a.carousel_card_headline,
+      a.youtube_video_title,
+      a.call_to_action,
+      a.carousel_card_call_to_action
+    )                          AS creative_text,
+    l.asset_resource_name,
+    a.asset_type,
+    a.image_url,
+    a.image_width_px,
+    a.image_height_px,
+    a.youtube_video_id,
+    CAST(NULL AS STRING)       AS asset_performance_label,
+    CAST(NULL AS STRING)       AS pinned_field,
+    CAST(NULL AS STRING)       AS text_approval_status
+  FROM ${ref("stg_gads_ad_creative_asset")} l
+  -- LEFT, not INNER. 0.16% of references point at an asset deleted
+  -- between the two syncs; losing the row would hide a carousel card
+  -- that really was on the ad.
+  LEFT JOIN ${ref("stg_gads_asset")} a
+    ON a.asset_resource_name = l.asset_resource_name
+)
+
+SELECT * FROM inline
+UNION ALL
+SELECT * FROM din_asset

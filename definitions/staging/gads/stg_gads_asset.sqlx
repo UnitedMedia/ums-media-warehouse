@@ -1,0 +1,40 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.gads_staging,
+  name: "stg_gads_asset",
+  tags: ["gads", "staging"],
+  description: "Google Ads asset library — the text, images and videos an ad points at instead of carrying inline. One row per asset, keyed on asset_resource_name. Arrived 2026-12-17; before it, a Demand Gen carousel had no text anywhere in the warehouse.",
+  columns: {
+    asset_resource_name: "customers/{account}/assets/{id}. THE join key — this is the string an ad's creative JSON carries, not the bare id. Unique: 464,302 rows, 464,302 names.",
+    asset_type: "TEXT 147,695 / PAGE_FEED 160,076 / IMAGE 89,408 / YOUTUBE_VIDEO 35,987 / DEMAND_GEN_CAROUSEL_CARD 5,314 and 12 more. The type says which text column is populated.",
+    asset_text: "Only ever filled for asset_type = TEXT. A carousel card's words are in carousel_card_headline, a video's in youtube_video_title.",
+    carousel_card_headline: "Demand Gen carousel only, 5,314 assets. The ad itself carries nothing but a list of card resource names."
+  }
+}
+
+SELECT
+  asset_resource_name,
+  CAST(asset_id     AS STRING) AS asset_id,
+  CAST(customer_id  AS STRING) AS account_id,
+  asset_type,
+  asset_name,
+  asset_text_asset_text                                      AS asset_text,
+  asset_call_to_action_asset_call_to_action                  AS call_to_action,
+
+  asset_demand_gen_carousel_card_asset_headline              AS carousel_card_headline,
+  asset_demand_gen_carousel_card_asset_call_to_action_text   AS carousel_card_call_to_action,
+  asset_demand_gen_carousel_card_asset_marketing_image_asset AS carousel_card_image_asset,
+  asset_demand_gen_carousel_card_asset_square_marketing_image_asset   AS carousel_card_square_image_asset,
+  asset_demand_gen_carousel_card_asset_portrait_marketing_image_asset AS carousel_card_portrait_image_asset,
+
+  asset_image_asset_full_size_url                 AS image_url,
+  asset_image_asset_full_size_width_pixels        AS image_width_px,
+  asset_image_asset_full_size_height_pixels       AS image_height_px,
+
+  asset_youtube_video_asset_youtube_video_id      AS youtube_video_id,
+  asset_youtube_video_asset_youtube_video_title   AS youtube_video_title,
+
+  asset_final_urls,
+  asset_final_mobile_urls
+FROM ${ref({ schema: constants.DATASETS.gads, name: "asset" })}
+WHERE _weld_deleted_at IS NULL

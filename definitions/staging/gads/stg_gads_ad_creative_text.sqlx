@@ -1,0 +1,522 @@
+config {
+  type: "view",
+  schema: constants.SCHEMAS.gads_staging,
+  name: "stg_gads_ad_creative_text",
+  tags: ["gads", "staging"],
+  description: "Every piece of creative text Google Ads carries ON the ad itself, one row per ad x field x position. 37 source columns across 11 ad formats are folded into one long table, so a headline is a headline whether it came from a search ad or a Demand Gen video. Text that lives in the asset library instead is in stg_gads_ad_creative_asset.",
+  columns: {
+    creative_field: "The API path the text came from, e.g. responsive_search_ad.headlines. Keep it — two ad formats can both produce a HEADLINE and only this says which.",
+    text_role: "HEADLINE / DESCRIPTION / LONG_HEADLINE / CALL_TO_ACTION / BUSINESS_NAME / PATH / PROMO_TEXT. The role is what a reader wants to filter on; creative_field is where it came from.",
+    position_in_field: "1-based. For a responsive ad this is the order inside the asset list; for expanded_text_ad.headline_part2 it is simply 2.",
+    asset_performance_label: "PENDING / LEARNING / LOW / GOOD / BEST — Google's own verdict on this one headline. ONLY responsive search and display ads carry it; measured 2026-12-17, 63,584 of 69,055 headline rows. Nobody asked for this column and it is the only per-text performance signal in the feed.",
+    pinned_field: "HEADLINE_1..3 or DESCRIPTION_1..2 where the advertiser pinned the text to a slot. NULL means Google is free to place it.",
+    text_approval_status: "Policy verdict for this individual text, not the whole ad. An ad can serve with one headline disapproved."
+  }
+}
+
+-- 13 of the source columns are JSON arrays of {text, assetPerformanceLabel,
+-- pinnedField, policySummaryInfo}; 24 are plain strings. Both shapes are
+-- unnested into the same seven output columns, which is the whole point:
+-- the caller should not need to know that an expanded text ad stores its
+-- headline in three numbered columns and a responsive one stores fifteen
+-- in a list.
+--
+-- EMPTY FIELDS ARE STILL LISTED. Measured 2026-12-17 across 76 accounts,
+-- 12 of the 56 creative columns were empty everywhere -- promo_text, the
+-- four demand_gen_product_ad fields, the three text_ad fields and more.
+-- They are kept because the cost of an empty branch is nothing and the
+-- cost of discovering in six months that a format was never covered is
+-- a silent hole in a report.
+
+WITH baza AS (
+  SELECT
+    CAST(customer_id       AS STRING) AS account_id,
+    CAST(campaign_id       AS STRING) AS campaign_id,
+    CAST(ad_group_id       AS STRING) AS adgroup_id,
+    CAST(ad_group_ad_ad_id AS STRING) AS ad_id,
+    ad_group_ad_ad_type               AS ad_type,
+    ad_group_ad_status                AS ad_status,
+    ad_group_ad_primary_status        AS ad_primary_status,
+    ad_group_ad_ad_responsive_search_ad_headlines,
+    ad_group_ad_ad_responsive_search_ad_descriptions,
+    ad_group_ad_ad_responsive_display_ad_headlines,
+    ad_group_ad_ad_responsive_display_ad_descriptions,
+    ad_group_ad_ad_demand_gen_multi_asset_ad_headlines,
+    ad_group_ad_ad_demand_gen_multi_asset_ad_descriptions,
+    ad_group_ad_ad_demand_gen_video_responsive_ad_headlines,
+    ad_group_ad_ad_demand_gen_video_responsive_ad_long_headlines,
+    ad_group_ad_ad_demand_gen_video_responsive_ad_descriptions,
+    ad_group_ad_ad_video_responsive_ad_headlines,
+    ad_group_ad_ad_video_responsive_ad_long_headlines,
+    ad_group_ad_ad_video_responsive_ad_descriptions,
+    ad_group_ad_ad_video_responsive_ad_call_to_actions,
+    ad_group_ad_ad_responsive_search_ad_path_1,
+    ad_group_ad_ad_responsive_search_ad_path_2,
+    ad_group_ad_ad_responsive_display_ad_long_headline,
+    ad_group_ad_ad_responsive_display_ad_business_name,
+    ad_group_ad_ad_responsive_display_ad_call_to_action_text,
+    ad_group_ad_ad_responsive_display_ad_promo_text,
+    ad_group_ad_ad_demand_gen_multi_asset_ad_business_name,
+    ad_group_ad_ad_demand_gen_multi_asset_ad_call_to_action_text,
+    ad_group_ad_ad_demand_gen_video_responsive_ad_business_name,
+    ad_group_ad_ad_demand_gen_product_ad_headline,
+    ad_group_ad_ad_demand_gen_product_ad_description,
+    ad_group_ad_ad_demand_gen_product_ad_call_to_action,
+    ad_group_ad_ad_demand_gen_product_ad_business_name,
+    ad_group_ad_ad_video_ad_in_feed_headline,
+    ad_group_ad_ad_video_ad_in_feed_description_1,
+    ad_group_ad_ad_video_ad_in_stream_action_headline,
+    ad_group_ad_ad_expanded_text_ad_headline_part_1,
+    ad_group_ad_ad_expanded_text_ad_headline_part_2,
+    ad_group_ad_ad_expanded_text_ad_headline_part_3,
+    ad_group_ad_ad_expanded_text_ad_description,
+    ad_group_ad_ad_expanded_text_ad_description_2,
+    ad_group_ad_ad_text_ad_headline,
+    ad_group_ad_ad_text_ad_description_1,
+    ad_group_ad_ad_text_ad_description_2
+  FROM ${ref({ schema: constants.DATASETS.gads, name: "ad_creative" })}
+  WHERE _weld_deleted_at IS NULL
+)
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'responsive_search_ad.headlines' AS creative_field,
+  'HEADLINE'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_responsive_search_ad_headlines)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'responsive_search_ad.descriptions' AS creative_field,
+  'DESCRIPTION'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_responsive_search_ad_descriptions)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'responsive_display_ad.headlines' AS creative_field,
+  'HEADLINE'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_responsive_display_ad_headlines)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'responsive_display_ad.descriptions' AS creative_field,
+  'DESCRIPTION'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_responsive_display_ad_descriptions)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_multi_asset_ad.headlines' AS creative_field,
+  'HEADLINE'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_multi_asset_ad_headlines)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_multi_asset_ad.descriptions' AS creative_field,
+  'DESCRIPTION'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_multi_asset_ad_descriptions)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_video_responsive_ad.headlines' AS creative_field,
+  'HEADLINE'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_video_responsive_ad_headlines)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_video_responsive_ad.long_headlines' AS creative_field,
+  'LONG_HEADLINE'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_video_responsive_ad_long_headlines)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_video_responsive_ad.descriptions' AS creative_field,
+  'DESCRIPTION'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_demand_gen_video_responsive_ad_descriptions)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'video_responsive_ad.headlines' AS creative_field,
+  'HEADLINE'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_video_responsive_ad_headlines)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'video_responsive_ad.long_headlines' AS creative_field,
+  'LONG_HEADLINE'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_video_responsive_ad_long_headlines)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'video_responsive_ad.descriptions' AS creative_field,
+  'DESCRIPTION'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_video_responsive_ad_descriptions)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'video_responsive_ad.call_to_actions' AS creative_field,
+  'CALL_TO_ACTION'  AS text_role,
+  pos + 1    AS position_in_field,
+  JSON_VALUE(el, '$.text')                             AS creative_text,
+  JSON_VALUE(el, '$.assetPerformanceLabel')            AS asset_performance_label,
+  JSON_VALUE(el, '$.pinnedField')                      AS pinned_field,
+  JSON_VALUE(el, '$.policySummaryInfo.approvalStatus') AS text_approval_status
+FROM baza, UNNEST(JSON_QUERY_ARRAY(ad_group_ad_ad_video_responsive_ad_call_to_actions)) el WITH OFFSET pos
+WHERE JSON_VALUE(el, '$.text') IS NOT NULL
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'responsive_search_ad.path1' AS creative_field,
+  'PATH'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_responsive_search_ad_path_1 AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_responsive_search_ad_path_1 IS NOT NULL AND ad_group_ad_ad_responsive_search_ad_path_1 != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'responsive_search_ad.path2' AS creative_field,
+  'PATH'  AS text_role,
+  2     AS position_in_field,
+  ad_group_ad_ad_responsive_search_ad_path_2 AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_responsive_search_ad_path_2 IS NOT NULL AND ad_group_ad_ad_responsive_search_ad_path_2 != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'responsive_display_ad.long_headline' AS creative_field,
+  'LONG_HEADLINE'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_responsive_display_ad_long_headline AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_responsive_display_ad_long_headline IS NOT NULL AND ad_group_ad_ad_responsive_display_ad_long_headline != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'responsive_display_ad.business_name' AS creative_field,
+  'BUSINESS_NAME'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_responsive_display_ad_business_name AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_responsive_display_ad_business_name IS NOT NULL AND ad_group_ad_ad_responsive_display_ad_business_name != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'responsive_display_ad.call_to_action_text' AS creative_field,
+  'CALL_TO_ACTION'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_responsive_display_ad_call_to_action_text AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_responsive_display_ad_call_to_action_text IS NOT NULL AND ad_group_ad_ad_responsive_display_ad_call_to_action_text != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'responsive_display_ad.promo_text' AS creative_field,
+  'PROMO_TEXT'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_responsive_display_ad_promo_text AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_responsive_display_ad_promo_text IS NOT NULL AND ad_group_ad_ad_responsive_display_ad_promo_text != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_multi_asset_ad.business_name' AS creative_field,
+  'BUSINESS_NAME'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_demand_gen_multi_asset_ad_business_name AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_demand_gen_multi_asset_ad_business_name IS NOT NULL AND ad_group_ad_ad_demand_gen_multi_asset_ad_business_name != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_multi_asset_ad.call_to_action_text' AS creative_field,
+  'CALL_TO_ACTION'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_demand_gen_multi_asset_ad_call_to_action_text AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_demand_gen_multi_asset_ad_call_to_action_text IS NOT NULL AND ad_group_ad_ad_demand_gen_multi_asset_ad_call_to_action_text != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_video_responsive_ad.business_name' AS creative_field,
+  'BUSINESS_NAME'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_demand_gen_video_responsive_ad_business_name AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_demand_gen_video_responsive_ad_business_name IS NOT NULL AND ad_group_ad_ad_demand_gen_video_responsive_ad_business_name != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_product_ad.headline' AS creative_field,
+  'HEADLINE'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_demand_gen_product_ad_headline AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_demand_gen_product_ad_headline IS NOT NULL AND ad_group_ad_ad_demand_gen_product_ad_headline != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_product_ad.description' AS creative_field,
+  'DESCRIPTION'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_demand_gen_product_ad_description AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_demand_gen_product_ad_description IS NOT NULL AND ad_group_ad_ad_demand_gen_product_ad_description != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_product_ad.call_to_action' AS creative_field,
+  'CALL_TO_ACTION'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_demand_gen_product_ad_call_to_action AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_demand_gen_product_ad_call_to_action IS NOT NULL AND ad_group_ad_ad_demand_gen_product_ad_call_to_action != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'demand_gen_product_ad.business_name' AS creative_field,
+  'BUSINESS_NAME'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_demand_gen_product_ad_business_name AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_demand_gen_product_ad_business_name IS NOT NULL AND ad_group_ad_ad_demand_gen_product_ad_business_name != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'video_ad.in_feed.headline' AS creative_field,
+  'HEADLINE'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_video_ad_in_feed_headline AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_video_ad_in_feed_headline IS NOT NULL AND ad_group_ad_ad_video_ad_in_feed_headline != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'video_ad.in_feed.description1' AS creative_field,
+  'DESCRIPTION'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_video_ad_in_feed_description_1 AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_video_ad_in_feed_description_1 IS NOT NULL AND ad_group_ad_ad_video_ad_in_feed_description_1 != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'video_ad.in_stream.action_headline' AS creative_field,
+  'HEADLINE'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_video_ad_in_stream_action_headline AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_video_ad_in_stream_action_headline IS NOT NULL AND ad_group_ad_ad_video_ad_in_stream_action_headline != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'expanded_text_ad.headline_part1' AS creative_field,
+  'HEADLINE'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_expanded_text_ad_headline_part_1 AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_expanded_text_ad_headline_part_1 IS NOT NULL AND ad_group_ad_ad_expanded_text_ad_headline_part_1 != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'expanded_text_ad.headline_part2' AS creative_field,
+  'HEADLINE'  AS text_role,
+  2     AS position_in_field,
+  ad_group_ad_ad_expanded_text_ad_headline_part_2 AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_expanded_text_ad_headline_part_2 IS NOT NULL AND ad_group_ad_ad_expanded_text_ad_headline_part_2 != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'expanded_text_ad.headline_part3' AS creative_field,
+  'HEADLINE'  AS text_role,
+  3     AS position_in_field,
+  ad_group_ad_ad_expanded_text_ad_headline_part_3 AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_expanded_text_ad_headline_part_3 IS NOT NULL AND ad_group_ad_ad_expanded_text_ad_headline_part_3 != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'expanded_text_ad.description' AS creative_field,
+  'DESCRIPTION'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_expanded_text_ad_description AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_expanded_text_ad_description IS NOT NULL AND ad_group_ad_ad_expanded_text_ad_description != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'expanded_text_ad.description2' AS creative_field,
+  'DESCRIPTION'  AS text_role,
+  2     AS position_in_field,
+  ad_group_ad_ad_expanded_text_ad_description_2 AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_expanded_text_ad_description_2 IS NOT NULL AND ad_group_ad_ad_expanded_text_ad_description_2 != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'text_ad.headline' AS creative_field,
+  'HEADLINE'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_text_ad_headline AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_text_ad_headline IS NOT NULL AND ad_group_ad_ad_text_ad_headline != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'text_ad.description1' AS creative_field,
+  'DESCRIPTION'  AS text_role,
+  1     AS position_in_field,
+  ad_group_ad_ad_text_ad_description_1 AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_text_ad_description_1 IS NOT NULL AND ad_group_ad_ad_text_ad_description_1 != ''
+UNION ALL
+SELECT
+  account_id, campaign_id, adgroup_id, ad_id, ad_type, ad_status, ad_primary_status,
+  'text_ad.description2' AS creative_field,
+  'DESCRIPTION'  AS text_role,
+  2     AS position_in_field,
+  ad_group_ad_ad_text_ad_description_2 AS creative_text,
+  CAST(NULL AS STRING)  AS asset_performance_label,
+  CAST(NULL AS STRING)  AS pinned_field,
+  CAST(NULL AS STRING)  AS text_approval_status
+FROM baza
+WHERE ad_group_ad_ad_text_ad_description_2 IS NOT NULL AND ad_group_ad_ad_text_ad_description_2 != ''
